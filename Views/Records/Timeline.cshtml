@@ -44,7 +44,9 @@
      data-attachment-count="@Model.Attachments.Count">
 
     <nav class="rp1-breadcrumb" aria-label="Breadcrumb">
-        <a asp-controller="Records" asp-action="Index">← Back to Records</a>
+        <a asp-controller="Records" asp-action="Index" class="btn btn-outline rp1-back">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Back to Records
+        </a>
     </nav>
 
     <div class="rp1-details__head">

@@ -123,6 +123,10 @@
 
 /* ══ Record Details (record-timeline.html) ═════════════════ */
 .rp1 .rp1-breadcrumb { margin: 0 0 12px; font-size: 13.5px; }
+/* A real button, not a text link (a visited link would turn purple). */
+.rp1 .rp1-back, .rp1 .rp1-back:visited { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; color: var(--on-surface); font-size: 13.5px; font-weight: 700; text-decoration: none; }
+.rp1 .rp1-back .material-symbols-outlined { font-size: 18px; }
+.rp1 .rp1-back:hover { background: var(--p-tint); }
 .rp1 .rp1-details__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 0 0 16px; }
 .rp1 .rp1-details__code { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--on-surface-variant); }
 .rp1 .rp1-details__title { margin: 4px 0 8px; font-family: var(--font-display); font-size: 23px; font-weight: 800; overflow-wrap: anywhere; }
