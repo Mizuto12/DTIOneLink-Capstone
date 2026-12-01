@@ -5,11 +5,16 @@
 
 /* Status colors, shared by cards, the status bar, legend dots and board
    columns. Each .sa-tone-* sets --tone (strong) and --tone-soft (tint). */
-.sa-tone-todo      { --tone: #64748b;        --tone-soft: #f1f5f9; }
+/* P10.1.5A: darkened to match admindashboard.css's .tone-todo correction
+   — same value, same root cause (text-on-#eff4ff consumers). */
+.sa-tone-todo      { --tone: #5a687d;        --tone-soft: #f1f5f9; }
 .sa-tone-progress  { --tone: #2563eb;        --tone-soft: #e0ebff; }
 .sa-tone-review    { --tone: #7c3aed;        --tone-soft: #f1e9ff; }
-.sa-tone-returned  { --tone: #d97706;        --tone-soft: #fff3dc; }
-.sa-tone-completed { --tone: #16a34a;        --tone-soft: #e3f8ea; }
+/* P10.1.5A: same contrast correction as admindashboard.css's .tone-returned
+   / .tone-completed (shared root cause, same values) — see that file for
+   the measured before/after ratios. */
+.sa-tone-returned  { --tone: #b45309;        --tone-soft: #fff3dc; }
+.sa-tone-completed { --tone: #15803d;        --tone-soft: #e3f8ea; }
 .sa-tone-overdue   { --tone: #dc2626;        --tone-soft: #fee4e2; }
 .sa-tone-risk      { --tone: #b45309;        --tone-soft: #fff1d6; }
 
@@ -20,6 +25,81 @@
     padding: 32px 0 24px;
     font-family: var(--font-ui);
     color: var(--on-surface);
+}
+
+/* ── Upper area: Summary cards (left) / Task Calendar (right) ─────────
+   P19: this page had no literal "Overview" KPI card to pair the calendar
+   against like Employee's and Admin's dashboards do, so the user asked
+   for the Summary cards section (.sa-cards, just below) to play that
+   role instead — it's the page's own stat/metrics row, the closest
+   equivalent on this page. Same 2-column grid shape Employee's
+   `.ed-upper` and Admin's `.dashboard__upper` already use: a flexible
+   left column and a fixed-ish ~380px right column for the calendar
+   (same width Employee's/Admin's `.ed-cal-col`/`.dashboard__cal-col`
+   use, so the ported calendar reads at an already-tuned, familiar size).
+   `align-items: start` (not `stretch`) follows Employee's own corrected
+   final decision (P16.10 Addendum 5): the Summary cards row is
+   naturally much shorter than the calendar's month-grid + day-panel, and
+   stretching it to match just creates dead interior space that then has
+   to be centered away — simpler and more honest to let it size to its
+   own content and allow the two columns to end up different heights,
+   same as Employee's. */
+.sa-upper {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    gap: 20px;
+    align-items: start;
+}
+.sa-overview-col { min-width: 0; }
+/* Deliberately styling-free grid cell — the calendar widget inside
+   (.ed-calpanel) is already its own card; this wrapper must not add
+   anything that could cascade onto .ed-cal*. */
+.sa-cal-col { min-width: 0; }
+
+/* P19 correction (real-visual pass, 2nd iteration): the collapse
+   breakpoint below was originally 1024px, matching Employee's/Admin's
+   own .ed-upper/.dashboard__upper. Confirmed live that this isn't safe
+   for THIS page's left column specifically: SuperAdmin's Summary cards
+   are a dense 7-tile, long-label (e.g. "IN PROGRESS", "RETURNED") grid,
+   unlike Employee's/Admin's shorter KPI row, so .sa-overview-col needs
+   more room per column before a multi-column layout stops clipping.
+   Live measurement found the sidebar reappears with a fixed margin-left
+   right above 1024px (content width drops from ~976px at 1024px to
+   ~317px at 1025px), squeezing .sa-overview-col to as little as ~317-
+   ~492px through roughly 1025-1200px — too narrow for even 2 columns of
+   this page's longer labels without clipping (confirmed live, see the
+   auto-fit rule below) and, once the fallback to 1 column kicked in,
+   tall enough (639px) to leave a visible blank gap under the shorter,
+   fixed-height calendar beside it. Measured that 2 columns only becomes
+   safe again at viewport ≥1280px (.sa-overview-col ≈572px+). Raising the
+   collapse breakpoint to 1279px removes the unsafe range entirely: at
+   ≤1279px the Summary cards now stack above the Calendar at close to
+   full page width (plenty of room for its existing 4-column default or
+   more), and the 2-column side-by-side pairing only engages at ≥1280px,
+   where it's already confirmed safe. */
+@media (max-width: 1279px) {
+    .sa-upper { grid-template-columns: 1fr; gap: 16px; }
+}
+
+/* P19 correction (real-visual pass, 1st iteration): confirmed live at
+   1440px that .sa-cards__strip's generic fixed 4-column default — sized
+   for this section's old full page width (~1300px+) — clips labels like
+   "RETURNED" and "COMPLETED" once squeezed into .sa-overview-col's much
+   narrower ~730px share of the new 2-column upper area. `repeat(auto-fit,
+   minmax(170px, 1fr))` lets the real column count track
+   .sa-overview-col's actual available width continuously instead of a
+   single fixed count: confirmed by live measurement to give 2 columns at
+   1440px (the originally-intended, visually confirmed 2-up layout) and
+   more columns again at very wide viewports, with no clipping at any
+   width (re-confirmed after the 1279px breakpoint fix above). Scoped to
+   ≥901px only — below that .sa-cards itself already switches to
+   flex-direction: column (see the 900px rule below) and its own existing
+   560px breakpoint already handles phones correctly; this rule must not
+   fight that already-correct mobile behavior. */
+@media (min-width: 901px) {
+    .sa-overview-col .sa-cards__strip {
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    }
 }
 
 /* ── Summary cards ─────────────────────────────────────────
@@ -44,7 +124,7 @@
     padding: 20px;
     background: var(--primary);
     border-radius: 16px;
-    box-shadow: 0 1px 3px rgba(0, 30, 101, 0.06), 0 4px 12px rgba(0, 30, 101, 0.04);
+    box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
     color: var(--on-primary);
 }
 .sa-cards__hero-icon {
@@ -83,7 +163,7 @@
     padding: 16px;
     background: var(--surface-container-lowest);
     border-radius: 16px;
-    box-shadow: 0 1px 3px rgba(0, 30, 101, 0.06), 0 4px 12px rgba(0, 30, 101, 0.04);
+    box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
 }
 
 .sa-card__icon {
@@ -130,7 +210,7 @@
     padding: 24px;
     background: var(--surface-container-lowest);
     border-radius: 16px;
-    box-shadow: 0 1px 3px rgba(0, 30, 101, 0.06), 0 4px 12px rgba(0, 30, 101, 0.04);
+    box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
 }
 
 .sa-section__head {
@@ -277,17 +357,28 @@
     gap: 7px;
 }
 
-/* ── Hero row: Task Board full-width, Status Distribution and Completion
-   Trend stacked below as a row instead of a side rail. This reverses an
-   earlier, also-deliberate decision to keep the rail beside the board
-   (see git history) — that choice is what forced the Task Board into the
-   cramped 6-track/2-row layout below, since 5 status columns had to fit
-   in whatever width the ~300px rail left over. Once _TaskCard became a
-   component shared with AdminDashboard's board (wwwroot/css/task-card.css),
-   the two boards reading as genuinely the same width/density started to
-   matter more than keeping this rail beside it — so the board now gets
-   the same flat full-width 5-column layout AdminDashboard's .kanban-board
-   uses, and the rail moves below it instead. */
+/* ── Hero row: Task Board beside a real side rail, matching the
+   Calendar/Records-Overview/Completion-Trend rail Admin (.dashboard__rightbar,
+   340px) and Employee (.ed-side) both already use. An earlier revision
+   moved this rail below the board instead (see git history) over concern
+   that a ~300px rail would force the 5 status columns into a cramped
+   2-row layout — that concern predates .sa-board's current
+   `grid-template-columns: repeat(5, minmax(230px, 1fr)); overflow-x: auto`
+   (below), which already lets the board scroll horizontally in a narrower
+   container exactly the way AdminDashboard's own .kanban-board does beside
+   its own 340px rail. With that handled, keeping every dashboard's
+   reference panels in the same consistent side position takes priority
+   over avoiding that scroll. (P19: the Task Calendar itself is no longer
+   one of this rail's panels — it moved up into .sa-upper, beside the
+   Summary cards; this rail now holds Status Distribution, Completion
+   Trend, and Records Overview only.) */
+/* P12: single-column page flow, matching the prototype's actual
+   superadmin-dashboard.html — its sections (board, Completion Trend,
+   Records Overview) stack full-width in sequence, never side by side.
+   (Still true for this .sa-hero row itself post-P19 — only the Summary
+   cards and Task Calendar were pulled out above it into their own
+   2-column .sa-upper area; Task Board/Status Distribution/Completion
+   Trend/Records Overview below are unaffected.) */
 .sa-hero {
     display: flex;
     flex-direction: column;
@@ -295,13 +386,13 @@
 }
 .sa-hero__main { min-width: 0; }
 .sa-hero__rail {
+    width: 100%;
     display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 16px;
     min-width: 0;
 }
-.sa-hero__rail > .sa-section { flex: 1 1 260px; }
+.sa-hero__rail > .sa-section { flex: none; }
 .sa-section--rail {
     padding: 18px;
 }
@@ -396,6 +487,9 @@
    Admin/Employee's dashboards, sized for this rail's smaller tiles. */
 .ro-card--allclear { grid-column: span 2; }
 .ro-card__value--text { font-size: 12px; }
+/* Same contrast correction as admindashboard.css's identical tile — #16a34a
+   fails 4.5:1 as normal-sized text here. */
+.ro-tone-saved .ro-card__value--text { color: #14532d; }
 
 .records-overview__cards .ro-card--skeleton .ro-card__icon { background: none; }
 .records-overview__cards .ro-skel-value { width: 30px; height: 16px; margin-bottom: 6px; }
@@ -454,27 +548,43 @@
     min-width: 0;
     border-radius: 14px;
     background: var(--surface-container-low);
-    border-top: 3px solid var(--tone);
+    /* border-top accent removed 2026-11-05 — redundant with .sa-dot below,
+       which already carries this same var(--tone) in the header; the border
+       was a second, dated-looking encoding of the same column category. */
 }
 
+/* P9.5: same filled tone-colored header bar as AdminDashboard's
+   .kanban-column__header (wwwroot/css/admindashboard.css) — the two boards
+   already share the _TaskCard component, this keeps their column chrome
+   matching too, and brings both closer to the approved prototype's
+   .p-kcol-head convention. */
 .sa-col__head {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 14px 14px 10px;
+    gap: 6px;
+    margin: 10px 10px 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--tone);
+}
+.sa-col__head .sa-dot {
+    width: 6px;
+    height: 6px;
+    margin-right: 0;
+    background: rgba(255, 255, 255, 0.85);
 }
 .sa-col__title {
     flex: 1;
     margin: 0;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
-    color: var(--on-surface);
+    color: #ffffff;
 }
 .sa-col__count {
-    min-width: 26px;
+    min-width: 24px;
     padding: 2px 8px;
     border-radius: 9999px;
-    background: var(--tone-soft);
+    background: #ffffff;
     color: var(--tone);
     font-size: 12px;
     font-weight: 700;
@@ -530,7 +640,11 @@
     border-radius: 10px;
     text-align: center;
     font-size: 13px;
-    color: var(--outline);
+    /* P10.1.5A: was var(--outline) (#757682) — measured 4.08:1 against this
+       column's #eff4ff background. Switched to the existing muted-text
+       token instead of changing --outline itself (that token has many
+       other, mostly border/decorative, consumers elsewhere). */
+    color: var(--on-surface-variant);
 }
 
 /* Combines two directions reviewed as an artifact comparison: A's refined,
@@ -688,16 +802,23 @@
 }
 
 /* ── Tablets and phones ────────────────────────────────── */
-/* Task Board: swipe between columns; each snaps into place and the next
-   one peeks in so it's clear there is more. */
+/* P17 Phase 3: matches the prototype's own .p-kanban breakpoints
+   (tokens.css), and the same convention Employee's Task Management board
+   (wwwroot/css/employeetask.css) already uses — the 5-column grid
+   collapses to 2 columns at <=1024px and stacks to 1 at <=480px instead
+   of relying on horizontal swipe-scroll. Replaces the former
+   column-peeking swipe layout (the pre-existing defect named in the P17
+   Phase 2 report: the board scrolled horizontally instead of adapting). */
 @media (max-width: 1024px) {
     .sa-board {
-        grid-template-columns: repeat(5, min(300px, 82vw));
-        scroll-snap-type: x mandatory;
-        -webkit-overflow-scrolling: touch;
-        padding-bottom: 12px;
+        grid-template-columns: repeat(2, 1fr);
     }
-    .sa-col { scroll-snap-align: start; }
+}
+
+@media (max-width: 480px) {
+    .sa-board {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 767px) {
@@ -755,8 +876,10 @@
     }
 }
 
-/* Board: short columns stay short, and the next column visibly peeks in. */
+/* Board: short columns stay short within the wrapped 2/1-column grid
+   above (this rule used to re-widen .sa-board back to a 5-wide swipe
+   strip — removed as part of the same wrap fix). */
 @media (max-width: 1024px) {
-    .sa-board { grid-template-columns: repeat(5, min(300px, 74vw)); align-items: start; }
+    .sa-board { align-items: start; }
 }
 

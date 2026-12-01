@@ -1,4 +1,4 @@
-@model List<DTIOneLink.Models.RecordAttachmentViewModel>
+@model DTIOneLink.Models.FileBrowserViewModel
 @{
     var userRole = Context.Session.GetString("UserRole");
     Layout = userRole == "SuperAdmin"
@@ -6,7 +6,7 @@
         : userRole == "Admin"
             ? "~/Views/Admin/AdminLayout.cshtml"
             : "~/Views/Employee/EmployeeLayout.cshtml";
-    ViewData["Title"] = "Record Files";
+    ViewData["Title"] = "Digital Locker";
 
     static string FormatSize(long bytes) =>
         bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024):0.#} MB" : $"{Math.Max(1, bytes / 1024)} KB";
@@ -14,9 +14,25 @@
 
 @section Styles {
     <link rel="stylesheet" href="~/css/records.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/notice-dialog.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/records-p1.css" asp-append-version="true">
 }
 
-<main class="records-page">
+@* P10.1.3.1: same nested-landmark fix as Records/Index.cshtml — the shared
+   layout already provides the page's real <main>. *@
+@{
+    // Source of truth for the client-side folder strip: NOT scraped from
+    // per-card <select> elements, since a user with zero files (no cards at
+    // all) would then never see a folder they just created — a real bug
+    // caught by live verification before this existed.
+    var foldersJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.Folders.Select(f => new { id = f.Id.ToString(), name = f.Name, modified = DTIOneLink.Controllers.RecordsController.FolderDate(f.ModifiedAt) }));
+}
+<div class="records-page rp1" id="locker-root" data-can-upload="@(Model.CanUpload ? "true" : "false")" data-folders="@foldersJson">
+
+    <partial name="_Workspace" model='"locker"' />
+
+    <form id="locker-af-form" hidden>@Html.AntiForgeryToken()</form>
 
     <section class="card">
         <div class="card-header-left">
@@ -24,30 +40,55 @@
                 <span class="material-symbols-outlined">folder_open</span>
             </div>
             <div>
-                <h2 class="card-title">Record Files</h2>
+                <h3 class="card-title">Digital Locker</h3>
                 <p class="card-desc">
-                    Every document attached to a record you can see — the same visibility rule as the
-                    Records table itself. A locked card means that record's Access Control is Confidential.
+                    @(userRole == "Employee"
+                        ? "Files attached to records you've personally logged."
+                        : userRole == "SuperAdmin"
+                            ? "Every attachment office-wide, including files on records logged by others. A locked icon means the record is Confidential."
+                            : "Files attached to your division's records and to records you logged. A locked icon means the record is Confidential.")
+                    Folders here are personal to your own account — organizing a file into a folder never changes who else can see it.
                 </p>
             </div>
         </div>
     </section>
 
     <section class="card">
-        @if (!Model.Any())
+        <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center;">
+            <input class="locker-search" id="locker-search" style="max-width:280px;" placeholder="Search by record code, title, or file name...">
+            <button type="button" class="btn btn-outline" id="locker-new-folder-btn">
+                <span class="material-symbols-outlined" aria-hidden="true">folder_open</span> New Folder
+            </button>
+            @if (Model.CanUpload)
+            {
+                <button type="button" class="btn btn-primary" id="locker-upload-btn">
+                    <span class="material-symbols-outlined" aria-hidden="true">file_upload</span> Upload File
+                </button>
+            }
+        </div>
+
+        @* digital-locker.js lists the folders here (name and date modified),
+           or the open folder's path, followed by a heading for the files. *@
+        <div id="locker-folder-strip"></div>
+
+        @if (!Model.Attachments.Any())
         {
             <p class="card-desc">No files have been attached to any record you can see yet.</p>
         }
         else
         {
-            <div class="file-grid">
-                @foreach (var item in Model)
+            <div class="file-grid" id="locker-grid">
+                @foreach (var item in Model.Attachments)
                 {
-                    <div class="file-card">
-                        <span class="material-symbols-outlined file-card__lock @(item.IsLocked ? "is-locked" : "")" aria-hidden="true"
-                              title="@(item.IsLocked ? "Confidential record" : "Not confidential")">
-                            @(item.IsLocked ? "lock" : "lock_open")
-                        </span>
+                    <div class="file-card" data-attachment-id="@item.AttachmentId" data-folder-id="@(item.FolderId?.ToString() ?? "")"
+                         data-search="@($"{item.RecordCode} {item.RecordTitle} {item.FileName}".ToLowerInvariant())">
+                        @* Only a Confidential record shows a lock. ("lock_open" is
+                           not in the icon font and showed as the word.) *@
+                        @if (item.IsLocked)
+                        {
+                            <span class="material-symbols-outlined file-card__lock is-locked" aria-hidden="true" title="Confidential record">lock</span>
+                        }
+                        <span class="visually-hidden">@(item.IsLocked ? "Confidential" : "Not confidential")</span>
                         <div class="file-card__code">@item.RecordCode</div>
                         <div class="file-card__title">@item.RecordTitle</div>
                         <div class="file-card__name">@item.FileName</div>
@@ -58,17 +99,99 @@
                                 <text> · @item.UploadedByName</text>
                             }
                         </div>
-                        <a asp-controller="Records" asp-action="DownloadAttachment" asp-route-id="@item.AttachmentId"
-                           class="btn btn-outline file-card__download">
-                            <span class="material-symbols-outlined">download</span> Download
-                        </a>
+                        <div class="field" style="margin-top:8px;">
+                            <label for="locker-folder-sel-@item.AttachmentId" style="font-size:11px;">Folder</label>
+                            <select class="locker-folder-select" id="locker-folder-sel-@item.AttachmentId" data-attachment-id="@item.AttachmentId" style="font-size:12.5px;padding:4px 6px;width:100%;">
+                                <option value="">No folder</option>
+                                @foreach (var f in Model.Folders)
+                                {
+                                    <option value="@f.Id" selected="@(f.Id == item.FolderId)">@f.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+                            <a asp-controller="Records" asp-action="DownloadAttachment" asp-route-id="@item.AttachmentId"
+                               class="btn btn-outline file-card__download">
+                                <span class="material-symbols-outlined">download</span> Download
+                            </a>
+                            <a asp-controller="Records" asp-action="Timeline" asp-route-id="@item.RecordId" class="btn btn-outline file-card__download">Details<span class="visually-hidden"> of @item.RecordCode</span></a>
+                        </div>
                     </div>
                 }
             </div>
         }
+        <p id="locker-empty" hidden style="font-size:13px;color:var(--on-surface-variant);text-align:center;padding:32px 0;">No files match your search.</p>
     </section>
 
-    <a asp-controller="Records" asp-action="Index" class="btn btn-outline page-back">
-        <span class="material-symbols-outlined">arrow_back</span> Back to Records
-    </a>
-</main>
+    <!-- Create / rename folder -->
+    <dialog class="rename-dialog" id="locker-folder-dialog" aria-labelledby="locker-folder-dialog-title">
+        <form method="dialog" id="locker-folder-form">
+            <h2 class="card-title" id="locker-folder-dialog-title">New Folder</h2>
+            <div class="field">
+                <label for="locker-folder-name-input">Folder name</label>
+                <input id="locker-folder-name-input" type="text" name="folderName" maxlength="100" required>
+            </div>
+            <div class="dialog-actions">
+                <button class="btn btn-outline" type="button" id="locker-folder-cancel-btn">Cancel</button>
+                <button class="btn btn-primary" type="submit" id="locker-folder-confirm-btn">
+                    <span class="material-symbols-outlined">done</span> Save
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    @if (Model.CanUpload)
+    {
+        <dialog class="rename-dialog" id="locker-upload-dialog" aria-labelledby="locker-upload-dialog-title">
+            <form method="dialog" id="locker-upload-form" enctype="multipart/form-data">
+                <h2 class="card-title" id="locker-upload-dialog-title">Upload File</h2>
+                <div class="field">
+                    <label for="locker-upload-record-select">Record</label>
+                    <select class="locker-select" id="locker-upload-record-select" required></select>
+                </div>
+                <div class="field" style="margin-top:12px;">
+                    <label for="locker-upload-file-input">File</label>
+                    <input type="file" id="locker-upload-file-input" required>
+                    <p id="locker-upload-error" hidden style="color:var(--error);font-size:12.5px;margin-top:6px;"></p>
+                </div>
+                <div class="field" style="margin-top:12px;">
+                    <label for="locker-upload-folder-select">Folder (optional)</label>
+                    <select class="locker-select" id="locker-upload-folder-select">
+                        <option value="">No folder</option>
+                        @foreach (var f in Model.Folders)
+                        {
+                            <option value="@f.Id">@f.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="dialog-actions">
+                    <button class="btn btn-outline" type="button" id="locker-upload-cancel-btn">Cancel</button>
+                    <button class="btn btn-primary" type="submit" id="locker-upload-confirm-btn">
+                        <span class="material-symbols-outlined">file_upload</span> Upload
+                    </button>
+                </div>
+            </form>
+        </dialog>
+    }
+
+    <!-- Questions and error messages -->
+    <dialog class="notice-dialog" id="notice-dialog" aria-labelledby="notice-title" aria-describedby="notice-message">
+        <span class="notice-icon material-symbols-outlined" id="notice-icon" aria-hidden="true"></span>
+        <h2 class="notice-title" id="notice-title"></h2>
+        <p class="notice-file" id="notice-file" hidden></p>
+        <p class="notice-message" id="notice-message"></p>
+        <ul class="notice-steps" id="notice-steps" hidden></ul>
+        <p class="notice-note" id="notice-note" hidden></p>
+        <div class="notice-actions">
+            <button class="btn btn-outline" type="button" id="notice-cancel">Cancel</button>
+            <button class="btn btn-primary" type="button" id="notice-ok">OK</button>
+        </div>
+    </dialog>
+
+</div>
+
+@section Scripts {
+    @* Provides window.showNotice, which Delete folder uses to confirm. *@
+    <script src="~/js/notice-dialog.js" asp-append-version="true" defer></script>
+    <script src="~/js/digital-locker.js" asp-append-version="true" defer></script>
+}

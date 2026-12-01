@@ -6,8 +6,8 @@
    already loaded by AdminLayout.cshtml.
    ========================================================================== */
 .edit-task {
-    --et-primary: #001e65;
-    --et-primary-container: #1d357e;
+    --et-primary: #1E4387;
+    --et-primary-container: #2F5597;
     --et-primary-fixed: #dce1ff;
     --et-on-primary: #ffffff;
     --et-surface: #f8f9ff;
@@ -144,59 +144,88 @@
 .edit-task .et-btn-primary:hover { background-color: var(--et-primary-container); }
 
 /* --------------------------------------------------------------------
-   Tabbed workspace: one card, Details/People/Discussion/History switch
-   in place instead of a long two-pane scroll.
+   Flat sectioned-card workspace (P9.7B.1): Details/People/Discussion/
+   History are always-visible section cards, replacing the previous
+   single-card tab-switcher. Border-defined chrome, consistent with the
+   P9.5 Kanban cards and P9.7A's MainTaskDetails section cards rather
+   than the old shadow-elevated single workspace card.
    -------------------------------------------------------------------- */
 .edit-task .et-workspace {
     max-width: 980px;
     margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-5, 24px);
+}
+
+/* P15.7: two-column layout — Details/People left, Actions/Metadata/
+   Discussion/History right. Same 2fr/1fr grid + 1024px collapse breakpoint
+   as MainTaskDetails.cshtml's .mtd-two-col and the Variation-P1 prototype's
+   own .p-two-col. Widened from the single-column 980px cap so the right
+   column has somewhere to go. */
+.edit-task .et-workspace.et-two-col {
+    max-width: 1240px;
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: var(--sp-5, 24px);
+    align-items: start;
+}
+.edit-task .et-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-5, 24px); }
+.edit-task .et-aside { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-5, 24px); }
+
+@media (min-width: 1025px) {
+    .edit-task .et-aside { position: sticky; top: 24px; }
+}
+
+@media (max-width: 1024px) {
+    .edit-task .et-workspace.et-two-col { grid-template-columns: 1fr; }
+}
+
+.edit-task .et-aside-actions-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.edit-task .et-aside-actions-buttons .et-btn { flex: 1; justify-content: center; }
+
+.edit-task .et-stat-row--meta {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    grid-template-columns: 1fr;
+    gap: 14px;
+}
+
+.edit-task .et-section {
     background-color: var(--et-surface-container-lowest);
     border: 1px solid var(--et-surface-container-highest);
     border-radius: var(--et-radius-lg);
-    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-    overflow: hidden;
+    padding: 32px 28px;
 }
 
-.edit-task .et-tab-bar {
-    display: flex;
-    gap: 28px;
-    padding: 0 28px;
-    border-bottom: 1px solid var(--et-surface-container-highest);
-    overflow-x: auto;
-}
-
-.edit-task .et-tab {
+.edit-task .et-section-head {
     display: flex;
     align-items: center;
-    gap: 7px;
-    min-height: 44px;
-    padding: 0 2px;
-    border: none;
-    border-bottom: 3px solid transparent;
-    background: none;
-    color: var(--et-on-surface-variant);
-    font-weight: 700;
-    font-size: 14px;
-    white-space: nowrap;
-    transition: color 0.15s ease, border-color 0.15s ease;
+    gap: 10px;
+    margin-bottom: 18px;
 }
-.edit-task .et-tab:hover { color: var(--et-primary); }
-.edit-task .et-tab.active { color: var(--et-primary); border-bottom-color: var(--et-primary); }
 
-.edit-task .et-tab-badge {
+.edit-task .et-section-title {
+    font-size: 19px;
+    font-weight: 800;
+    margin: 0;
+    color: var(--et-on-surface);
+}
+
+.edit-task .et-section-badge {
     background-color: var(--et-surface-container-low);
     color: var(--et-primary);
     font-size: 11px;
     font-weight: 800;
     padding: 2px 7px;
     border-radius: 9999px;
+    line-height: 1.6;
 }
-.edit-task .et-tab.active .et-tab-badge { background-color: var(--et-primary-fixed); }
-
-.edit-task .et-tab-panel {
-    padding: 32px 28px;
-}
-.edit-task .et-tab-panel[hidden] { display: none; }
 
 .edit-task .et-stat-row {
     display: grid;
@@ -370,23 +399,28 @@ input[type="datetime-local"].et-input::-webkit-calendar-picker-indicator:hover {
     pointer-events: none;
 }
 
+/* P9.7B: these used generic et-surface/et-primary/et-error tones, so a
+   task's priority looked different here than on the same task's List
+   badge or Kanban card. Now reads from the same shared priority tokens
+   those use, so "Medium" here is the same color as "Medium" everywhere
+   else in Task Management. */
 .edit-task .et-priority-pill.low:has(input:checked) {
-    background-color: var(--et-surface-container);
-    border-color: var(--et-outline);
-    color: var(--et-on-surface);
+    background-color: var(--priority-low-bg);
+    border-color: var(--priority-low-fg);
+    color: var(--priority-low-fg);
 }
 
 .edit-task .et-priority-pill.medium:has(input:checked) {
-    background-color: var(--et-primary-fixed);
-    border-color: var(--et-primary);
-    color: var(--et-primary);
+    background-color: var(--priority-medium-bg);
+    border-color: var(--priority-medium-fg);
+    color: var(--priority-medium-fg);
     font-weight: 700;
 }
 
 .edit-task .et-priority-pill.high:has(input:checked) {
-    background-color: var(--et-error-container);
-    border-color: var(--et-error);
-    color: var(--et-error);
+    background-color: var(--priority-high-bg);
+    border-color: var(--priority-high-fg);
+    color: var(--priority-high-fg);
 }
 
 /* --------------------------------------------------------------------
@@ -604,10 +638,36 @@ input[type="datetime-local"].et-input::-webkit-calendar-picker-indicator:hover {
 
 /* Phones */
 @media (max-width: 640px) {
-    .edit-task .et-tab-panel { padding: 20px; }
-    .edit-task .et-tab-bar { padding: 0 20px; gap: 20px; }
+    .edit-task .et-section { padding: 20px; }
     .edit-task .et-stat-row { grid-template-columns: 1fr; gap: 12px; }
     .edit-task .et-title { font-size: 22px; }
     .edit-task .et-header-actions { flex-wrap: wrap; width: 100%; }
     .edit-task .et-header-actions > * { flex: 1 1 140px; justify-content: center; min-height: 44px; }
+
+    /* P15.8: at phone widths a long assignee name wraps to two lines inside
+       .et-ca-main (flex:1; min-width:0 already lets it shrink and wrap).
+       Without this block, the following siblings — .et-ca-progress and
+       .et-ca-locked/.et-ca-reassign — stayed on the SAME flex line as
+       .et-ca-main: flex-wrap only starts a new line when an item's own
+       hypothetical size forces it to, not because a sibling's text wraps
+       internally. That left them centered against the row's single-line
+       height while the name's second line extended past it, so the
+       progress text/badge rendered on top of the wrapped name. Forcing
+       .et-ca-progress onto its own flex line (a standard flex-basis:100%
+       break) puts it, and whatever follows it (.et-ca-locked or the
+       Reassign button), on a structurally separate line below the name —
+       which can never overlap, for any name length, without hiding text,
+       shrinking the font, or a fixed height. .et-ca-reassign-to (the
+       expanded reassign panel) already had its own flex-basis:100% and is
+       unaffected. */
+    .edit-task .et-current-assignee { align-items: flex-start; row-gap: 6px; }
+    .edit-task .et-ca-name { overflow-wrap: anywhere; }
+    .edit-task .et-ca-progress {
+        flex: 1 1 100%;
+        margin-left: 50px; /* aligns under the name, past avatar (38px) + gap (12px) */
+    }
+    .edit-task .et-ca-locked,
+    .edit-task .et-ca-reassign {
+        margin-left: 50px;
+    }
 }

@@ -170,6 +170,36 @@ public class ReportsControllerScopingTests
         Assert.Contains(bddSubtask.Id, ids);
     }
 
+    // P33: Reports uses the shared TaskScope rule, so an Admin also sees a
+    // cross-division task they are the Responsible Admin of (or whose Main
+    // Task they are), and still no other cross-division task.
+    [Fact]
+    public void ScopedTasks_Admin_IncludesResponsibleAdminTasks_AndHidesUnrelatedOnes()
+    {
+        var (context, _, employeeFau, _, bddSubtask, fauSubtask, _, fauMain, _) = Seed();
+        var admin = new User { Username = "abdd", PasswordHash = "x", FullName = "Admin BDD", Role = "Admin", Department = "BDD" };
+        context.Users.Add(admin);
+        context.SaveChanges();
+
+        var direct = new TaskItem { TaskName = "FAU, admin responsible", OwningDepartment = "FAU", ResponsibleAdminUserId = admin.Id, Description = "d", DueDate = DateTime.UtcNow };
+        var ledMain = new TaskItem { TaskName = "FAU main, admin responsible", TaskLevel = TaskLevels.Main, OwningDepartment = "FAU", ResponsibleAdminUserId = admin.Id, Description = "d", DueDate = DateTime.UtcNow };
+        context.TaskItems.AddRange(direct, ledMain);
+        context.SaveChanges();
+        var underLedMain = new TaskItem { TaskName = "under led main", TaskLevel = TaskLevels.Subtask, ParentTaskId = ledMain.Id, Description = "d", DueDate = DateTime.UtcNow };
+        context.TaskItems.Add(underLedMain);
+        context.SaveChanges();
+
+        var ids = InvokeScopedTasks(BuildController(context), admin.Id, isAdmin: true, isOfficeWide: false, department: "BDD")
+            .Select(t => t.Id).ToList();
+
+        Assert.Contains(direct.Id, ids);
+        Assert.Contains(ledMain.Id, ids);
+        Assert.Contains(underLedMain.Id, ids);
+        Assert.Contains(bddSubtask.Id, ids);
+        Assert.DoesNotContain(fauMain.Id, ids);
+        Assert.DoesNotContain(fauSubtask.Id, ids);
+    }
+
     [Theory]
     [InlineData("admin")]
     [InlineData("Admin")]

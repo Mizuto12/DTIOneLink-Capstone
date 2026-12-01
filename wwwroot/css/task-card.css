@@ -24,27 +24,35 @@
    ========================================================== */
 
 :root {
-  --card-danger-bg: #fee4e2;
-  --card-danger-fg: #b42318;
+  --card-danger-bg: var(--priority-high-bg, #fee4e2);
+  --card-danger-fg: var(--priority-high-fg, #b42318);
   --card-danger-border: #dc2626;
   --card-warning-bg: #fff1d6;
   --card-warning-fg: #92400e;
 }
 
+/* P9.5: quieter, prototype-aligned card chrome (border-defined instead of
+   shadow-and-lift) — the approved prototype's .p-kcard uses a 1px border
+   and a border/background hover shift, no elevation. Kept as a real border
+   (not a shadow) so columns and cards both read their boundaries the same
+   way — see .kanban-column below. The left accent border for overdue stays:
+   it is a genuine status signal, not decoration, and the prototype's own
+   overdue badge is additive to this card style rather than a replacement
+   for it. */
 .kanban-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--outline-variant, #d8dee8);
   border-left: 3px solid transparent;
   background: var(--surface-container-lowest, #ffffff);
-  box-shadow: 0 1px 2px rgba(0, 30, 101, 0.08);
   cursor: pointer;
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
   text-decoration: none;
 }
-.kanban-card:hover { box-shadow: 0 6px 16px rgba(0, 30, 101, 0.12); transform: translateY(-1px); }
+.kanban-card:hover { border-color: var(--primary); background: var(--surface-container-low, #f4f6fb); }
 .kanban-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 /* .kanban-card's own `display: flex` above silently overrides the
    browser's default `[hidden] { display: none }` (author CSS always beats
@@ -178,5 +186,5 @@
   font-weight: 700;
 }
 .priority-badge--high   { background: var(--card-danger-bg); color: var(--card-danger-fg); }
-.priority-badge--medium { background: #fef3c7; color: var(--card-warning-fg); }
+.priority-badge--medium { background: var(--priority-medium-bg, #fef3c7); color: var(--card-warning-fg); }
 .priority-badge--low    { background: var(--surface-container); color: var(--on-surface-variant); }

@@ -17,5 +17,12 @@ namespace DTIOneLink.Models
         // Visual cue only (decision: no new permission logic) — Confidential
         // records show a lock icon; every other AccessControl value doesn't.
         public bool IsLocked => string.Equals(AccessControl, "Confidential", StringComparison.OrdinalIgnoreCase);
+
+        // Digital Locker folder, if the viewing user has filed this
+        // attachment into one of their own LockerFolders. Personal to the
+        // viewer — two different users may file the same office-wide
+        // attachment into differently named folders, or not at all.
+        public int? FolderId { get; set; }
+        public string? FolderName { get; set; }
     }
 }

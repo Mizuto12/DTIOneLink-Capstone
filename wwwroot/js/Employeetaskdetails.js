@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', function () {
     initCopyTaskCode();
     initBackButton();
     initProgressSlider();
+    initChecklist();
     initAdminProgressEditor();
     initDeleteConfirm();
     initActivityFade();
@@ -80,10 +81,6 @@ function initProgressSlider() {
     var isOverdue = range.getAttribute('data-overdue') === 'true';
     var defaultHint = hint ? hint.textContent.trim() : '';
 
-    // Progress ring (r=58; circumference = 2*pi*58).
-    var RING_CIRCUMFERENCE = 364.425;
-    var ringArc = document.getElementById('tdProgressRingArc');
-    var ringValue = document.getElementById('tdProgressRingValue');
     var unlockGate = document.getElementById('tdUnlockGate');
     var unlockGateText = document.getElementById('tdUnlockGateText');
 
@@ -125,9 +122,15 @@ function initProgressSlider() {
         submitBtn.classList.toggle('is-locked', !unlocked);
         submitBtn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
         submitBtn.setAttribute('tabindex', unlocked ? '0' : '-1');
-        submitBtn.title = unlocked ? '' : 'Reach at least ' + minProgress + '% progress to submit proof.';
         if (submitHint) {
             submitHint.hidden = unlocked;
+        }
+        // The next-step wording follows the gate, so the two never disagree.
+        var nextText = document.getElementById('tdNextText');
+        if (nextText && nextText.dataset.readyText) {
+            if (!nextText.dataset.workingText) nextText.dataset.workingText = nextText.textContent;
+            nextText.textContent = unlocked ? nextText.dataset.readyText
+                : 'Keep working. You\u2019re at ' + progress + '%; proof can be submitted from ' + minProgress + '%.';
         }
     }
 
@@ -152,12 +155,7 @@ function initProgressSlider() {
         if (valueLabel) {
             valueLabel.textContent = value + '%';
         }
-        if (ringArc) {
-            ringArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - value / 100));
-        }
-        if (ringValue) {
-            ringValue.textContent = value + '%';
-        }
+        setProgressBar(value);
     }
 
     function setHint(text, state) {
@@ -276,6 +274,60 @@ function initProgressSlider() {
     });
 }
 
+function setProgressBar(value) {
+    var fill = document.getElementById('tdProgressFill');
+    if (fill) {
+        fill.style.width = value + '%';
+    }
+}
+
+/**
+ * Checklist: ticking an item saves it and reloads the page, so progress,
+ * status, the next step and the Submit Proof button all come from the
+ * server. ToggleChecklistItem answers with JSON, so the form must never be
+ * submitted by the browser itself (that showed the raw JSON as a page).
+ */
+function initChecklist() {
+    var hint = document.getElementById('tdChecklistHint');
+    document.querySelectorAll('[data-checklist-toggle-form]').forEach(function (form) {
+        var box = form.querySelector('input[type="checkbox"]');
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+        });
+        box.addEventListener('change', function () {
+            var body = new URLSearchParams(new FormData(form));
+            box.disabled = true;
+            if (hint) {
+                hint.textContent = 'Saving…';
+                hint.classList.remove('is-error');
+            }
+            fetch(form.action, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString()
+            })
+                .then(function (res) {
+                    return res.json().catch(function () { return null; }).then(function (data) {
+                        if (!res.ok || !data) {
+                            throw new Error((data && data.message) || 'Unable to save. Please refresh the page and try again.');
+                        }
+                        window.location.reload();
+                    });
+                })
+                .catch(function (err) {
+                    box.checked = !box.checked;
+                    box.disabled = false;
+                    if (hint) {
+                        hint.textContent = err instanceof TypeError
+                            ? 'Unable to reach the server. Please check your connection and try again.'
+                            : err.message;
+                        hint.classList.add('is-error');
+                    }
+                });
+        });
+    });
+}
+
 /**
  * Admin/SuperAdmin progress correction (T10) — a sibling control to
  * initProgressSlider's assignee-facing one, shown instead of it when the
@@ -296,13 +348,10 @@ function initAdminProgressEditor() {
     var taskAssignmentId = editor.getAttribute('data-task-assignment-id');
     var isOverdue = editor.getAttribute('data-overdue') === 'true';
 
-    var ringArc = document.getElementById('tdProgressRingArc');
-    var ringValue = document.getElementById('tdProgressRingValue');
     var metaProgress = document.getElementById('tdMetaProgress');
     var metaStatus = document.getElementById('tdMetaStatus');
     var badgeText = document.getElementById('tdStatusBadgeText');
     var badge = document.getElementById('tdStatusBadge');
-    var RING_CIRCUMFERENCE = 364.425;
 
     var statusLabels = {
         'pending': 'To Do',
@@ -388,12 +437,11 @@ function initAdminProgressEditor() {
             })
             .then(function (data) {
                 input.value = String(data.progress);
-                if (ringValue) {
-                    ringValue.textContent = data.progress + '%';
+                var valueLabel = document.getElementById('tdProgressValue');
+                if (valueLabel) {
+                    valueLabel.textContent = data.progress + '%';
                 }
-                if (ringArc) {
-                    ringArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - data.progress / 100));
-                }
+                setProgressBar(data.progress);
                 if (metaProgress) {
                     metaProgress.textContent = data.taskProgress + '%';
                 }

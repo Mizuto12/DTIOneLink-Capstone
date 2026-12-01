@@ -4,13 +4,18 @@
    ========================================================= */
 
 :root {
-    --navy: #1c3f94;
-    --navy-dark: #16306f;
-    --red: #e3231f;
-    --yellow: #ffd400;
+    /* P16.1: retoned to the verified DTI Corporate Identity Manual palette
+       (wwwroot/css/tokens.css --primary/--primary-container/--dti-red/
+       --dti-yellow) so the standalone auth pages share one brand identity
+       with the authenticated shell and error.css instead of their own
+       slightly-off navy/red/yellow. */
+    --navy: #1E4387;
+    --navy-dark: #2F5597;
+    --red: #DF1E25;
+    --yellow: #FFE500;
     --white: #ffffff;
     --field-border: #9fb8e8;
-    --field-border-focus: #16306f;
+    --field-border-focus: #2F5597;
     --text-muted: #5a6b8c;
 
     /* Named --font-brand, not --font-display: the shared tokens.css (used
@@ -610,6 +615,15 @@ html, body {
     margin: 10px 0 0;
     font-size: 11px;
     line-height: 1.4;
+    /* P16.8: sits inside .otp-secondary's opacity:0.85, which dilutes
+       whatever text color is set here before it ever reaches the white
+       card. --text-muted (#5a6b8c) dilutes to an effective ~3.92:1 (axe
+       color-contrast failure, needs 4.5:1); the narrow-viewport media
+       query's own #5b6475 override for .account-help dilutes to ~4.24:1 —
+       still short. --navy-dark, already used at full (undiluted) strength
+       a few lines up for .change-password-note's text, dilutes to ~5.0:1
+       here, clearing AA without inventing a new color. */
+    color: var(--navy-dark);
 }
 
 .change-password-secondary:disabled {
@@ -788,7 +802,13 @@ html, body {
         font-weight: 600;
         color: var(--navy);
     }
-    .account-help { margin-top: 16px; font-size: 13px; line-height: 1.5; color: #5b6475; }
+    /* P16.8: was #5b6475 — fine undiluted (Login/ForgotPassword's own
+       .account-help), but on the OTP page this same class sits inside
+       .otp-secondary's opacity:0.85 and dilutes to ~4.24:1, still short of
+       AA. var(--navy-dark) (see .otp-fineprint above) clears AA whether
+       diluted or not, so one color now covers every .account-help use at
+       this width instead of two. */
+    .account-help { margin-top: 16px; font-size: 13px; line-height: 1.5; color: var(--navy-dark); }
 
     .form-summary-error { font-size: 14px; }
 }

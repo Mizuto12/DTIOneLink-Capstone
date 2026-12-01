@@ -25,13 +25,20 @@
         <span class="kanban-tag kanban-tag--risk">At risk</span>
     }
 </div>
-<h5 class="kanban-card__title">@Model.TaskName</h5>
+@* P15.1: was <h5> directly under the column's <h3> ("To Do"/"In Progress"/…)
+   — a level skip (axe-core heading-order) that stayed invisible until this
+   card's aria-hidden wrapper was removed (P15.1, _TaskCard.cshtml), since
+   axe excludes headings inside aria-hidden content from the outline it
+   checks. <h4> keeps the outline unbroken: h1 dashboard title > h2 "Task
+   Board" > h3 column name > h4 this card's title. CSS targets the
+   .kanban-card__title class, not the tag, so this is visual-no-op. *@
+<h4 class="kanban-card__title">@Model.TaskName</h4>
 @if (!string.IsNullOrWhiteSpace(Model.Description))
 {
     <p class="kanban-card__desc">@Model.Description</p>
 }
 <div class="kanban-card__progress" title="@Model.Progress% done">
-    <div class="kanban-card__bar"><div style="width:@Model.Progress%;"></div></div>
+    <div class="kanban-card__bar" role="progressbar" aria-valuenow="@Model.Progress" aria-valuemin="0" aria-valuemax="100" aria-label="@Model.Progress% complete"><div style="width:@Model.Progress%;"></div></div>
     <span>@Model.Progress%</span>
 </div>
 <div class="kanban-card__footer">

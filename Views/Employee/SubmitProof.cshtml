@@ -7,7 +7,8 @@
 }
 
 @section Styles {
-    <link rel="stylesheet" href="~/css/employeetaskdetails.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/task-workspace.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tasks-create.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/employeetaskproof.css" asp-append-version="true" />
 }
@@ -54,16 +55,23 @@
                     <input type="hidden" name="Id" value="@task.Id" />
 
                     <section class="tp-field">
-                        <label for="tpFile">Proof file</label>
+                        <label for="tpFile">Proof file <span class="tp-required-star" aria-hidden="true">*</span></label>
                         <input type="file" id="tpFile" name="ProofFile"
-                               accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png" />
+                               accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png" aria-required="true" />
                         <p class="tp-hint">PDF, DOCX, XLSX, JPG, or PNG. Max size 10 MB.</p>
                     </section>
 
                     <section class="tp-field">
-                        <label for="tpRemarks">Remarks</label>
-                        <textarea id="tpRemarks" name="Remarks" rows="4"
+                        <label for="tpRemarks">Remarks <span class="tp-required-star" aria-hidden="true">*</span></label>
+                        <textarea id="tpRemarks" name="Remarks" rows="4" maxlength="1000" aria-required="true"
                                   placeholder="Describe what was completed..."></textarea>
+                    </section>
+
+                    <section class="tp-field">
+                        <label for="tpResult">Result (optional)</label>
+                        <textarea id="tpResult" name="Result" rows="3" maxlength="500"
+                                  placeholder="e.g., 25 MSMEs assisted, 40 participants trained, or 3 complaints resolved."></textarea>
+                        <p class="tp-hint">What this specific submission actually achieved, if there's a result to report.</p>
                     </section>
 
                     <p class="tp-hint" id="tpStatusHint" aria-live="polite"></p>

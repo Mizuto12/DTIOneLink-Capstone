@@ -10,7 +10,8 @@ namespace DTIOneLink.Controllers
 {
     public class ReportsController : Controller
     {
-        // Newest task-history entries returned (keeps the page quick).
+        // Newest task-history entries the page lists (keeps it quick). The
+        // Excel export is not limited.
         private const int AuditLogLimit = 200;
 
         private readonly AppDbContext _context;
@@ -43,8 +44,11 @@ namespace DTIOneLink.Controllers
         // shape reports.js renders: { id, title, owner, tag, badge, icon,
         // tone, time, category }. Scope follows the rest of the system:
         //   Employee — tasks they are assigned to, and their activity.
-        //   Admin    — tasks of their division (plus their own assignments).
-        //   Records  — only the records the user created (owner-only rule).
+        //   Admin    — TaskScope.VisibleToDivisionManager: their division's
+        //              tasks, plus tasks of any division assigned to them or
+        //              under their responsibility.
+        //   Records  — per RecordScope (SuperAdmin all; Admin their division
+        //              and own; Employee own).
         // Optional period (?from=yyyy-MM-dd&to=yyyy-MM-dd, Philippine dates,
         // both inclusive): only items with activity in it — a task created or
         // worked on then, a history entry made then, a record logged or
@@ -68,7 +72,7 @@ namespace DTIOneLink.Controllers
                 return BadRequest(new { message = periodError });
             }
 
-            var items = await BuildReportItemsAsync(userId.Value, role, fromUtc, toUtc);
+            var items = await BuildReportItemsAsync(userId.Value, role, fromUtc, toUtc, AuditLogLimit);
 
             var ordered = items.OrderByDescending(i => i.SortAt).Select(i => new
             {
@@ -84,6 +88,55 @@ namespace DTIOneLink.Controllers
             });
 
             return Json(ordered);
+        }
+
+        // GET: /Reports/Summary — the figures the page cannot count from the
+        // list itself, for the same user, scope and period:
+        //   historyTotal — task-history entries in the period (the list shows
+        //                  at most historyLimit of them);
+        //   approvals, returns — review decisions made in the period. These
+        //                  count decisions, not tasks: a shared task has one
+        //                  submission per assignee, and a returned one can be
+        //                  decided again after resubmission. Approvals include
+        //                  submissions that needed no review.
+        [HttpGet]
+        public async Task<IActionResult> Summary(string? from, string? to)
+        {
+            var userId = HttpContext.Session.GetInt32("UserId");
+            var role = HttpContext.Session.GetString("UserRole");
+            if (userId == null)
+            {
+                return StatusCode(StatusCodes.Status401Unauthorized, new { message = "Please sign in again." });
+            }
+            if (!IsAllowedRole(role))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You don't have access to reports." });
+            }
+            if (!TryParsePeriod(from, to, out var fromUtc, out var toUtc, out var periodError))
+            {
+                return BadRequest(new { message = periodError });
+            }
+
+            var scope = ViewerScope(role);
+            var taskIds = PeriodTasks(userId.Value, scope.IsAdmin, scope.IsOfficeWide, fromUtc, toUtc).Select(t => t.Id);
+            var historyTotal = await HistoryEntries(taskIds, userId.Value, scope.IsEmployeeOnly, fromUtc, toUtc).CountAsync();
+
+            var visibleIds = ScopedTasks(userId.Value, scope.IsAdmin, scope.IsOfficeWide,
+                HttpContext.Session.GetString("UserDepartment")).Select(t => t.Id);
+            var decisions = _context.TaskSubmissions.AsNoTracking()
+                .Where(s => s.DecidedAt != null && visibleIds.Contains(s.TaskId));
+            // On a shared task an Employee counts only their own submissions.
+            if (scope.IsEmployeeOnly) decisions = decisions.Where(s => s.TaskAssignment != null && s.TaskAssignment.UserId == userId);
+            if (fromUtc != null) decisions = decisions.Where(s => s.DecidedAt >= fromUtc.Value);
+            if (toUtc != null) decisions = decisions.Where(s => s.DecidedAt < toUtc.Value);
+
+            return Json(new
+            {
+                historyTotal,
+                historyLimit = AuditLogLimit,
+                approvals = await decisions.CountAsync(s => s.Decision == "approved"),
+                returns = await decisions.CountAsync(s => s.Decision == "returned")
+            });
         }
 
         // GET: /Reports/Export — the same scoped, period-filtered dataset
@@ -112,7 +165,8 @@ namespace DTIOneLink.Controllers
                 return BadRequest(new { message = periodError });
             }
 
-            var items = await BuildReportItemsAsync(userId.Value, role, fromUtc, toUtc);
+            // Every history entry, not just the ones the page lists.
+            var items = await BuildReportItemsAsync(userId.Value, role, fromUtc, toUtc, historyLimit: null);
 
             if (!string.IsNullOrWhiteSpace(category) && category != "All Categories")
             {
@@ -132,15 +186,15 @@ namespace DTIOneLink.Controllers
             var isAdmin = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase);
             var department = HttpContext.Session.GetString("UserDepartment");
             var scope = isOfficeWide ? "Office-wide (all departments)"
-                : isAdmin ? $"{department ?? "your"} department"
-                : "Your own tasks and activity";
+                : isAdmin ? $"{department ?? "Your division"} tasks, plus tasks assigned to you or under your responsibility; records you can see in Records"
+                : "Your own tasks, activity and records";
 
             var periodLabel = fromUtc == null && toUtc == null
                 ? "All time"
                 : $"{(from ?? "…")} to {(to ?? "…")}";
 
             var rows = items.OrderByDescending(i => i.SortAt).Select(i =>
-                new ReportsExcel.Row(i.Id, i.Category, i.Title, i.Owner, i.Tag, i.Badge, i.SortAt)).ToList();
+                new ReportsExcel.Row(i.Id, i.Category, i.Title, i.Owner, i.Tag, i.Badge, i.SortAt, i.Result)).ToList();
 
             var sheet = new ReportsExcel.Sheet(
                 GeneratedAtUtc: DateTime.UtcNow,
@@ -158,32 +212,21 @@ namespace DTIOneLink.Controllers
 
         // Shared by Data (JSON) and Export (.xlsx) — identical scoping,
         // visibility and period-filtering rules for both, so the export can
-        // never show more (or different) data than the page itself does.
-        private async Task<List<ReportItem>> BuildReportItemsAsync(int userId, string? role, DateTime? fromUtc, DateTime? toUtc)
+        // never show tasks or records the page itself may not.
+        private async Task<List<ReportItem>> BuildReportItemsAsync(int userId, string? role, DateTime? fromUtc, DateTime? toUtc, int? historyLimit)
         {
-            var department = HttpContext.Session.GetString("UserDepartment");
-            var isAdmin = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase);
-            var isOfficeWide = RolePermissions.Has(role, Permissions.ViewOfficeWideSummaries);
             // Plain Employee: ScopedTasks already limits tasks to ones they're
             // assigned to, but a SHARED task still carried a co-assignee's
             // name (Owner) and activity (Task History) into their Reports.
             // Same rule the Dashboard already applies to a shared task card —
             // only their own name/activity, never a co-assignee's.
-            var isEmployeeOnly = !isAdmin && !isOfficeWide;
+            var (isAdmin, isOfficeWide, isEmployeeOnly) = ViewerScope(role);
             var viewerName = HttpContext.Session.GetString("FullName") ?? "You";
             var now = DateTime.UtcNow;
             var items = new List<ReportItem>();
 
             // ── Tasks: Active / Completed ─────────────────────────────
-            var taskQuery = ScopedTasks(userId, isAdmin, isOfficeWide, department);
-            if (fromUtc != null || toUtc != null)
-            {
-                var start = fromUtc ?? DateTime.MinValue;
-                var end = toUtc ?? DateTime.MaxValue;
-                taskQuery = taskQuery.Where(t =>
-                    (t.CreatedAt >= start && t.CreatedAt < end) ||
-                    t.Activities.Any(a => a.OccurredAt >= start && a.OccurredAt < end));
-            }
+            var taskQuery = PeriodTasks(userId, isAdmin, isOfficeWide, fromUtc, toUtc);
             var tasks = await taskQuery
                 .AsNoTracking()
                 .Select(t => new
@@ -259,18 +302,11 @@ namespace DTIOneLink.Controllers
             }
 
             // ── Task history on the tasks above ──────────────────────
-            var taskIds = tasks.Select(t => t.Id).ToList();
-            var activityQuery = _context.TaskActivities
-                .AsNoTracking()
-                .Where(a => taskIds.Contains(a.TaskId));
-            // Same reasoning as Owner above: on a shared task, only the
-            // employee's own activity — never a co-assignee's.
-            if (isEmployeeOnly) activityQuery = activityQuery.Where(a => a.PerformedByUserId == userId);
-            if (fromUtc != null) activityQuery = activityQuery.Where(a => a.OccurredAt >= fromUtc.Value);
-            if (toUtc != null) activityQuery = activityQuery.Where(a => a.OccurredAt < toUtc.Value);
-            var activities = await activityQuery
+            var activityQuery = HistoryEntries(taskQuery.Select(t => t.Id), userId, isEmployeeOnly, fromUtc, toUtc)
                 .OrderByDescending(a => a.OccurredAt)
-                .Take(AuditLogLimit)
+                .AsQueryable();
+            if (historyLimit != null) activityQuery = activityQuery.Take(historyLimit.Value);
+            var activities = await activityQuery
                 .Select(a => new
                 {
                     a.Id,
@@ -279,7 +315,12 @@ namespace DTIOneLink.Controllers
                     a.OccurredAt,
                     a.TaskId,
                     TaskName = a.Task != null ? a.Task.TaskName : "",
-                    PerformedBy = a.PerformedBy != null ? a.PerformedBy.FullName : "Unknown"
+                    PerformedBy = a.PerformedBy != null ? a.PerformedBy.FullName : "Unknown",
+                    // Only non-null for an activity tied to one specific
+                    // submission (ProofSubmitted/Validated) — every other
+                    // activity type has no RelatedSubmission, so this is
+                    // null for them, same as leaving Result unset entirely.
+                    SubmissionResult = a.RelatedSubmission != null ? a.RelatedSubmission.Result : null
                 })
                 .ToListAsync();
 
@@ -297,19 +338,13 @@ namespace DTIOneLink.Controllers
                     Tone: "primary-container",
                     Time: TimeAgo(a.OccurredAt, now),
                     Category: "Task History",
-                    SortAt: a.OccurredAt));
+                    SortAt: a.OccurredAt,
+                    Result: a.SubmissionResult));
             }
 
             // ── Records: Retained / Archived / Disposed ──────────────
-            // Same visibility rule as the Records page itself
-            // (RecordsController.VisibilityClause): a records manager
-            // (Admin) or approver (SuperAdmin, via ApproveRecords) sees every
-            // record office-wide, not just the ones they personally logged —
-            // otherwise a Division Chief auditing disposal compliance for
-            // their whole division would see almost nothing here.
-            var seesAllRecords = RolePermissions.Has(role, Permissions.ManageRecords)
-                || RolePermissions.Has(role, Permissions.ApproveRecords);
-            items.AddRange(await OwnRecordsAsync(userId, seesAllRecords, now, fromUtc, toUtc));
+            // Same visibility rule as the Records pages (RecordScope).
+            items.AddRange(await OwnRecordsAsync(userId, role, now, fromUtc, toUtc));
 
             return items;
         }
@@ -365,7 +400,17 @@ namespace DTIOneLink.Controllers
             string.Equals(role, "Employee", StringComparison.OrdinalIgnoreCase) ||
             RolePermissions.Has(role, Permissions.ViewOfficeWideSummaries);
 
-        // Same visibility rules as EmployeeController.AccessibleTasksQuery.
+        // Who is looking: an Admin (division manager), someone with the
+        // office-wide view (SuperAdmin), or otherwise a plain Employee.
+        private (bool IsAdmin, bool IsOfficeWide, bool IsEmployeeOnly) ViewerScope(string? role)
+        {
+            var isAdmin = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase);
+            var isOfficeWide = RolePermissions.Has(role, Permissions.ViewOfficeWideSummaries);
+            return (isAdmin, isOfficeWide, !isAdmin && !isOfficeWide);
+        }
+
+        // Employee: tasks assigned to them. Admin: the shared division rule
+        // (TaskScope), the same one the dashboard and Task Management use.
         private IQueryable<TaskItem> ScopedTasks(int userId, bool isAdmin, bool isOfficeWide, string? department)
         {
             var query = _context.TaskItems.AsQueryable();
@@ -378,33 +423,55 @@ namespace DTIOneLink.Controllers
                 return query.Where(t => t.Assignments.Any(a => a.UserId == userId));
             }
 
-            return query.Where(t =>
-                t.Assignments.Any(a => a.UserId == userId) ||
-                (t.OwningDepartment != null && t.OwningDepartment == department) ||
-                (t.OwningDepartment == null && t.ParentTask != null && t.ParentTask.OwningDepartment == department) ||
-                (t.OwningDepartment == null && (t.ParentTask == null || t.ParentTask.OwningDepartment == null) &&
-                    t.Assignments.Any(a => a.User != null && a.User.Department == department)));
+            return query.Where(TaskScope.VisibleToDivisionManager(department, userId));
         }
 
-        // Records the user owns (same owner-only rule as the Records page).
+        // The visible tasks with activity in the period: created in it, or
+        // with a history entry made in it.
+        private IQueryable<TaskItem> PeriodTasks(int userId, bool isAdmin, bool isOfficeWide, DateTime? fromUtc, DateTime? toUtc)
+        {
+            var query = ScopedTasks(userId, isAdmin, isOfficeWide, HttpContext.Session.GetString("UserDepartment"));
+            if (fromUtc == null && toUtc == null) return query;
+
+            var start = fromUtc ?? DateTime.MinValue;
+            var end = toUtc ?? DateTime.MaxValue;
+            return query.Where(t =>
+                (t.CreatedAt >= start && t.CreatedAt < end) ||
+                t.Activities.Any(a => a.OccurredAt >= start && a.OccurredAt < end));
+        }
+
+        // History entries of those tasks, made in the period. On a shared
+        // task an Employee gets only their own entries.
+        private IQueryable<TaskActivity> HistoryEntries(IQueryable<int> taskIds, int userId, bool isEmployeeOnly, DateTime? fromUtc, DateTime? toUtc)
+        {
+            var query = _context.TaskActivities.AsNoTracking().Where(a => taskIds.Contains(a.TaskId));
+            if (isEmployeeOnly) query = query.Where(a => a.PerformedByUserId == userId);
+            if (fromUtc != null) query = query.Where(a => a.OccurredAt >= fromUtc.Value);
+            if (toUtc != null) query = query.Where(a => a.OccurredAt < toUtc.Value);
+            return query;
+        }
+
+        // The records this user may see (RecordScope).
         // "Retained" covers both Retention and Disposal status (not yet
         // physically disposed of); "Disposed" follows RecordStatus = Disposed.
         // "Archived" is reserved for a record of permanent/historical value
         // preserved at the National Archives instead of disposed of (RA
         // 9470/NAP) — a different, not-yet-implemented status, never produced
         // by RecordStatus today.
-        private async Task<List<ReportItem>> OwnRecordsAsync(int userId, bool seesAllRecords, DateTime now, DateTime? fromUtc, DateTime? toUtc)
+        private async Task<List<ReportItem>> OwnRecordsAsync(int userId, string? role, DateTime now, DateTime? fromUtc, DateTime? toUtc)
         {
             var items = new List<ReportItem>();
             // Period: logged or last changed inside it (CreatedAt/UpdatedAt are UTC).
-            // seesAllRecords mirrors RecordsController.VisibilityClause: a
-            // records manager/approver sees every record, not just their own.
-            const string sql = @"
+            var visible = RecordScope.VisibilityClause(
+                RolePermissions.Has(role, Permissions.ApproveRecords),
+                RolePermissions.Has(role, Permissions.ManageRecords));
+            var department = HttpContext.Session.GetString("UserDepartment")?.Trim();
+            var sql = @"
                 SELECT r.RecordId, r.Code, r.Title, r.RecordStatus, r.RetentionPeriod,
                        r.RetentionDueDate, r.CreatedAt, r.UpdatedAt, u.FullName
                 FROM dbo.Records r
                 LEFT JOIN dbo.Users u ON u.Id = r.CreatedByUserId
-                WHERE (@SeesAllRecords = 1 OR r.CreatedByUserId = @UserId)
+                WHERE " + visible + @"
                   AND (   (@From IS NULL AND @To IS NULL)
                        OR (r.CreatedAt >= COALESCE(@From, CAST('0001-01-01' AS datetime2))
                            AND r.CreatedAt < COALESCE(@To, CAST('9999-12-31' AS datetime2)))
@@ -418,7 +485,8 @@ namespace DTIOneLink.Controllers
                 await conn.OpenAsync();
                 using var cmd = new SqlCommand(sql, conn);
                 cmd.Parameters.AddWithValue("@UserId", userId);
-                cmd.Parameters.Add("@SeesAllRecords", System.Data.SqlDbType.Bit).Value = seesAllRecords;
+                cmd.Parameters.Add("@Department", System.Data.SqlDbType.NVarChar, 100).Value =
+                    string.IsNullOrEmpty(department) ? DBNull.Value : department;
                 cmd.Parameters.Add("@From", System.Data.SqlDbType.DateTime2).Value = (object?)fromUtc ?? DBNull.Value;
                 cmd.Parameters.Add("@To", System.Data.SqlDbType.DateTime2).Value = (object?)toUtc ?? DBNull.Value;
                 using var reader = await cmd.ExecuteReaderAsync();
@@ -515,6 +583,14 @@ namespace DTIOneLink.Controllers
 
         private sealed record ReportItem(
             string Id, string Title, string Owner, string Tag, string? Badge,
-            string Icon, string Tone, string Time, string Category, DateTime SortAt);
+            string Icon, string Tone, string Time, string Category, DateTime SortAt,
+            // Only ever set for a Task History row tied to one specific
+            // submission (TaskSubmission.Result) — an Active/Completed
+            // Tasks row is one row per TASK, which can have several
+            // submissions (multiple assignees, or a resubmission after
+            // Returned for Correction), so there's no single result that
+            // row could show without arbitrarily picking one. Trailing
+            // optional parameter so every other call site is unaffected.
+            string? Result = null);
     }
 }

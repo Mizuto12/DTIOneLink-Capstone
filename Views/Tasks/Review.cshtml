@@ -10,10 +10,12 @@
     var proofExtension = System.IO.Path.GetExtension(Model.ProofFileName);
     var canPreview = previewableExtensions.Contains(proofExtension);
     var isImagePreview = new[] { ".jpg", ".jpeg", ".png" }.Contains(proofExtension, StringComparer.OrdinalIgnoreCase);
+    var proofMissing = !DTIOneLink.Services.ProofFiles.Exists(Model.ProofStoredFileName);
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tasks-create.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tasks-review.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/notice-dialog.css" asp-append-version="true" />
@@ -48,24 +50,43 @@
         <div class="modal-body">
             <div class="task-review">
                 <div class="tr-card">
-                    <p class="tr-info-row"><strong>Remarks from employee:</strong> @(string.IsNullOrWhiteSpace(Model.Remarks) ? "(none)" : Model.Remarks)</p>
-                    @if (canPreview)
+                    @if (ViewBag.PreviousReturn is DTIOneLink.Models.TaskSubmission previousReturn)
                     {
-                        <div class="tr-preview-wrap">
-                            @if (isImagePreview)
-                            {
-                                <img class="tr-preview-image" src="@Url.Action("PreviewProof", "Employee", new { submissionId = Model.Id })" alt="Submitted proof: @Model.ProofFileName" />
-                            }
-                            else
-                            {
-                                <iframe class="tr-preview-frame" src="@Url.Action("PreviewProof", "Employee", new { submissionId = Model.Id })" title="Submitted proof: @Model.ProofFileName"></iframe>
-                            }
-                        </div>
+                        <p class="tr-info-row tr-info-row--previous"><strong>Previously returned — your remarks:</strong> @(string.IsNullOrWhiteSpace(previousReturn.AdminRemarks) ? "(none)" : previousReturn.AdminRemarks)</p>
                     }
-                    <a asp-controller="Employee" asp-action="DownloadProof" asp-route-submissionId="@Model.Id" class="tr-download">
-                        <span class="material-symbols-outlined" aria-hidden="true">download</span>
-                        Download submitted proof (@Model.ProofFileName)
-                    </a>
+                    <p class="tr-info-row"><strong>Remarks from employee:</strong> @(string.IsNullOrWhiteSpace(Model.Remarks) ? "(none)" : Model.Remarks)</p>
+                    @if (!string.IsNullOrWhiteSpace(Model.Result))
+                    {
+                        <p class="tr-info-row"><strong>Result:</strong> @Model.Result</p>
+                    }
+                    @if (proofMissing)
+                    {
+                        <p class="tr-info-row tr-proof-missing" role="status">
+                            <strong>The proof file can't be found.</strong>
+                            "@Model.ProofFileName" was submitted but is no longer on the server, so it can't be
+                            previewed or downloaded. You can return it and ask for it to be uploaded again.
+                        </p>
+                    }
+                    else
+                    {
+                        if (canPreview)
+                        {
+                            <div class="tr-preview-wrap">
+                                @if (isImagePreview)
+                                {
+                                    <img class="tr-preview-image" src="@Url.Action("PreviewProof", "Employee", new { submissionId = Model.Id })" alt="Submitted proof: @Model.ProofFileName" />
+                                }
+                                else
+                                {
+                                    <iframe class="tr-preview-frame" src="@Url.Action("PreviewProof", "Employee", new { submissionId = Model.Id })" title="Submitted proof: @Model.ProofFileName"></iframe>
+                                }
+                            </div>
+                        }
+                        <a asp-controller="Employee" asp-action="DownloadProof" asp-route-submissionId="@Model.Id" class="tr-download">
+                            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                            Download submitted proof (@Model.ProofFileName)
+                        </a>
+                    }
                 </div>
 
                 <form id="trForm" asp-controller="Tasks" asp-action="Review" method="post"
@@ -76,7 +97,7 @@
                     <div asp-validation-summary="ModelOnly" class="tr-error-text"></div>
 
                     <div class="tr-field">
-                        <label class="tr-label">
+                        <label class="tr-label" for="trProgress">
                             Progress
                             <span class="tr-hint">@(submittedByName)'s self-reported percentage — correct it if it doesn't match the submitted proof. Only applied if returned; Approve always marks it 100%.</span>
                         </label>
@@ -85,7 +106,7 @@
                     </div>
 
                     <div class="tr-field">
-                        <label class="tr-label">
+                        <label class="tr-label" for="AdminRemarks">
                             Admin remarks <span class="tr-required">*</span>
                             <span class="tr-hint">required if returning — shown to employee</span>
                         </label>

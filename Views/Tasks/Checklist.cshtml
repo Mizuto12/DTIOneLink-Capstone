@@ -12,22 +12,22 @@
     <link rel="stylesheet" href="~/css/notice-dialog.css" asp-append-version="true" />
 }
 
-<main class="checklist-page">
+@* P15.3: this was its own <main>, nested inside the shared layout's own
+   <main id="main-content">. axe-core flagged both landmark-main-is-top-level
+   and landmark-no-duplicate-main for the resulting two <main> landmarks on
+   one page. A <div> here still gets the same tasks-create.css styling
+   (it's a class selector, not an element selector) without claiming a
+   second main landmark. *@
+<div class="checklist-page">
     <p class="checklist-page__code">@taskCode</p>
-    <h1 class="checklist-page__title">@Model.TaskName</h1>
+    <h2 class="checklist-page__title">@Model.TaskName</h2>
     <p class="modal-sub">
         Each assignee has their own checklist. The moment someone has any items, those items —
         not the progress slider — decide their progress. Up to @DTIOneLink.Services.TaskWorkflow.MaxChecklistItemsPerAssignment items per person.
     </p>
 
-    @if (TempData["SuccessMessage"] is string success)
-    {
-        <p role="status" class="checklist-page__notice checklist-page__notice--ok">@success</p>
-    }
-    @if (TempData["ErrorMessage"] is string error)
-    {
-        <p role="alert" class="checklist-page__notice checklist-page__notice--error">@error</p>
-    }
+    @* P9: inline notices removed — duplicated the shared P8 toast that every
+       layout already fires from these same TempData keys. *@
 
     @if (!Model.Assignments.Any())
     {
@@ -41,6 +41,7 @@
             <p class="modal-sub">
                 Progress: @assignment.Progress% · @DTIOneLink.Services.TaskWorkflow.DisplayLabel(assignment.Status, Model.DueDate)
             </p>
+            <p class="modal-sub checklist-page__weight-hint">Weight: a higher number means this item counts for more of their progress on this task.</p>
 
             @if (assignment.ChecklistItems.Any())
             {
@@ -71,8 +72,8 @@
                 <form asp-controller="Tasks" asp-action="AddChecklistItem" method="post" class="checklist-page__add-form">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="taskAssignmentId" value="@assignment.Id" />
-                    <input type="text" name="label" maxlength="200" required placeholder="e.g. Draft the report" class="pill-input" />
-                    <input type="number" name="weight" value="1" min="1" max="100" class="pill-input checklist-page__weight-input" title="Weight" />
+                    <input type="text" name="label" maxlength="200" required placeholder="e.g. Draft the report" class="pill-input" aria-label="Checklist item label" aria-required="true" />
+                    <input type="number" name="weight" value="1" min="1" max="100" class="pill-input checklist-page__weight-input" title="Weight" aria-label="Weight" />
                     <button type="submit" class="btn-create">Add item</button>
                 </form>
             }
@@ -81,7 +82,7 @@
 
     <a asp-controller="Tasks" asp-action="@(Model.TaskLevel == DTIOneLink.Services.TaskLevels.Subtask && Model.ParentTaskId.HasValue ? "MainTaskDetails" : "Edit")"
        asp-route-id="@(Model.ParentTaskId ?? Model.Id)" class="btn-cancel checklist-page__back">Back to task</a>
-</main>
+</div>
 
 <partial name="_NoticeDialog" />
 

@@ -1,0 +1,77 @@
+/* Standalone status-code error page (403/404/etc.) - deliberately has no
+   dependency on the authenticated shell's CSS, same convention as
+   login.css, since this page can render for anonymous and unauthorized
+   users alike. */
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f4f6fb;
+    font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+    color: #1a1a1a;
+}
+
+.error-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 24px;
+}
+
+.error-card {
+    max-width: 420px;
+    width: 100%;
+    text-align: center;
+    background: #ffffff;
+    border: 1px solid #d9dee8;
+    border-radius: 12px;
+    padding: 40px 32px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+}
+
+.error-code {
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #1E4387;
+}
+
+.error-card h1 {
+    margin: 0 0 12px;
+    font-size: 24px;
+    font-weight: 700;
+    color: #1a1a1a;
+}
+
+.error-message {
+    margin: 0 0 24px;
+    font-size: 15px;
+    line-height: 1.5;
+    color: #4a4f5a;
+}
+
+.error-link {
+    display: inline-block;
+    padding: 10px 24px;
+    background: #1E4387;
+    color: #ffffff;
+    text-decoration: none;
+    font-weight: 600;
+    border-radius: 8px;
+}
+
+.error-link:hover,
+.error-link:focus-visible {
+    background: #2F5597;
+}
+
+.error-link:focus-visible {
+    outline: 2px solid #1E4387;
+    outline-offset: 2px;
+}

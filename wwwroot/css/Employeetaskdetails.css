@@ -10,10 +10,9 @@ body{
     padding-top: 16px;
 }
 .task-details {
-    /* Aligned to the app's real brand navy (#001e65) — this page used to run
-       its own slightly-off #1d357e, the one color on it that didn't match
-       Records, Dashboard, or anywhere else. */
-    --td-primary: #001e65;
+    /* Aligned to the corrected DTI-manual brand blue (#1E4387, tokens.css
+       --primary) — this page used to pin its own #001e65, now stale. */
+    --td-primary: #1E4387;
     --td-primary-light: #3b5ab0;
     --td-surface-dim: #cbdbf5;
     --td-surface-container-low: #eff4ff;
@@ -122,6 +121,51 @@ body{
     flex-direction: column;
     gap: 32px;
 }
+
+/* P13.2: "Next Action" banner, matching the approved prototype's
+   employee-task-details.html (#nextActionBanner) — sits above the
+   two-column grid, full width, so it reads before the status badge and
+   progress ring rather than competing with them inside the same card. */
+.task-details .td-next-action {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    background-color: #ffffff;
+    border: 1px solid var(--td-outline-variant);
+    border-left: 4px solid var(--td-primary);
+    border-radius: var(--td-radius);
+    padding: 16px 20px;
+    margin-bottom: 20px;
+}
+.task-details .td-next-action .material-symbols-outlined {
+    color: var(--td-primary);
+    font-size: 20px;
+    margin-top: 1px;
+}
+.task-details .td-next-action-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--td-on-surface-variant);
+}
+.task-details .td-next-action-text {
+    margin: 2px 0 0;
+    font-size: 13.5px;
+    color: var(--td-on-surface);
+}
+.task-details .td-next-action--warning {
+    border-left-color: var(--td-warning);
+}
+.task-details .td-next-action--warning .material-symbols-outlined {
+    color: var(--td-warning);
+}
+.task-details .td-next-action--success {
+    border-left-color: var(--td-success);
+}
+.task-details .td-next-action--success .material-symbols-outlined {
+    color: var(--td-success);
+}
 /* --------------------------------------------------------------------
    Activity History — timeline (sidebar)
    -------------------------------------------------------------------- */
@@ -129,6 +173,20 @@ body{
     margin-top: 20px;
     padding-top: 20px;
     border-top: 1px solid var(--td-outline-variant);
+}
+
+/* P15.8: Comments/Discussion relocated into the sidebar, between Task
+   Overview (Metadata) and Activity History — same top-border separator
+   treatment as .td-activity below it, so the three sidebar sections read
+   consistently. The nested .td-comments/.td-comment-* rules below are
+   unchanged (shared with — now removed from — the main column). */
+.task-details .td-sidebar-comments {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--td-outline-variant);
+}
+.task-details .td-sidebar-comments .td-comment-form {
+    margin-top: 16px;
 }
 
 .task-details .td-sidebar-subtitle {
@@ -236,6 +294,16 @@ body{
     color: var(--td-on-surface-variant);
     line-height: 1.4;
     margin: 0;
+}
+
+/* Distinct from the plain activity details line above it — darker text
+   and a bold "Result:" label, since this is the submission's reported
+   outcome, not just a log of what happened. */
+.task-details .td-activity-result {
+    font-size: 13px;
+    color: var(--td-on-surface);
+    line-height: 1.4;
+    margin: 4px 0 0;
 }
 
 .task-details .td-timeline-download {
@@ -929,6 +997,19 @@ body{
     flex-direction: column;
     gap: 20px;
 }
+
+/* P15.7: Actions block relocated to the top of the sidebar (from inside the
+   Task Details card) — same buttons/forms, stacked full-width to fit the
+   narrower sidebar column instead of the card's horizontal row. */
+.task-details .td-sidebar-actions .td-actions {
+    flex-direction: column;
+    align-items: stretch;
+    margin-top: 12px;
+}
+.task-details .td-sidebar-actions .td-actions .btn,
+.task-details .td-sidebar-actions .td-actions .td-submit-gate,
+.task-details .td-sidebar-actions .td-actions .td-delete-form { width: 100%; }
+.task-details .td-sidebar-actions .td-actions .btn { justify-content: center; }
 
 .task-details .td-sidebar-title {
     font-size: 18px;

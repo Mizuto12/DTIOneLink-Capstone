@@ -27,7 +27,10 @@
 
     // ── Submit handler — intercept for loading state ──────
     if (taskForm) {
-        taskForm.addEventListener("submit", function () {
+        taskForm.addEventListener("submit", function (event) {
+            // The Whole Office confirmation holds the submit back; showing
+            // "Creating..." then would leave the button stuck after Cancel.
+            if (event.defaultPrevented) return;
             var btn = document.getElementById("createBtn");
             if (!btn) return;
 
@@ -38,6 +41,17 @@
             btn.appendChild(spinIcon);
             btn.appendChild(document.createTextNode(" Creating..."));
             btn.disabled = true;
+        });
+
+        // The browser's Back button can restore this page exactly as it was
+        // left; Create must not stay stuck on "Creating...".
+        var createBtn = document.getElementById("createBtn");
+        var createLabel = createBtn ? createBtn.innerHTML : "";
+        window.addEventListener("pageshow", function (e) {
+            if (!e.persisted || !createBtn) return;
+            createBtn.innerHTML = createLabel;
+            createBtn.disabled = false;
+            delete taskForm.dataset.wholeOfficeConfirmed;
         });
     }
 
@@ -57,9 +71,26 @@
         });
 
         // ── Close on Escape (the browser fires "cancel") ──
+        // A stray key press must not throw away a half-filled form, so ask
+        // first once anything has been entered. Cancel and the close button
+        // are deliberate and close straight away.
         modal.addEventListener("cancel", function (e) {
+            if (e.target !== modal) return;
             e.preventDefault();
-            closeModal();
+            if (!touched || typeof window.showNotice !== "function") {
+                closeModal();
+                return;
+            }
+            window.showNotice({
+                tone: "warning",
+                icon: "warning",
+                title: "Discard this task?",
+                message: "What you've entered has not been saved.",
+                okText: "Discard",
+                cancelText: "Keep editing"
+            }).then(function (discard) {
+                if (discard) closeModal();
+            });
         });
     }
 

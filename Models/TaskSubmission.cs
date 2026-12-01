@@ -33,6 +33,16 @@ namespace DTIOneLink.Models
         [StringLength(1000)]
         public string Remarks { get; set; } = string.Empty; // employee's remarks at submission time
 
+        // Optional: what this specific submission actually achieved (e.g.
+        // "25 MSMEs assisted", "3 complaints resolved") — distinct from
+        // Remarks, which describes the work, not its outcome. Lives here,
+        // not on TaskItem, because a task can have several submissions
+        // (multiple assignees, or a resubmission after Returned for
+        // Correction) and each one's own result must stay attached to it,
+        // not get merged or overwritten by another assignee's.
+        [StringLength(500)]
+        public string? Result { get; set; }
+
         public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
 
         // null = awaiting review. "approved" or "returned" once an

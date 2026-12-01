@@ -132,14 +132,14 @@
 
 /* ── Modal box ───────────────────────────────────────────── */
 /* bg-surface-container-lowest w-full max-w-2xl rounded-2xl
-   shadow-[0_20px_50px_rgba(0,30,101,0.15)]
+   shadow-[0_20px_50px_rgba(30, 67, 135,0.15)]
    border border-outline-variant/50 overflow-hidden           */
 .modal {
     background: var(--surface-lowest);
     width: 100%;
     max-width: 672px;
     border-radius: 16px;
-    box-shadow: 0 20px 50px rgba(0, 30, 101, 0.15);
+    box-shadow: 0 20px 50px rgba(30, 67, 135, 0.15);
     border: 1px solid rgba(197, 197, 210, 0.5);
     overflow: hidden;
     transition: transform 0.2s ease, opacity 0.2s ease;
@@ -248,6 +248,26 @@
 }
 
 /* font-label-bold text-label-bold text-primary block */
+/* Prototype-reconciliation: visible section grouping for the compose-style
+   form, matching variation-p1's .p-form-section heading convention so the
+   form reads as distinct steps (Task Type, Assignment, Schedule, Description)
+   instead of one continuous block. Purely additive — no field, id, or
+   validation logic touched. */
+.compose-section-title {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--primary);
+    margin: 20px 0 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border, #e2e5ec);
+}
+.compose-section-title:first-of-type {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+}
+
 .field-label {
     font-family: var(--font-ui);
     font-size: 12px;
@@ -288,7 +308,7 @@
 
 .pill-input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 4px rgba(0, 30, 101, 0.05);
+    box-shadow: 0 0 0 4px rgba(30, 67, 135, 0.05);
 }
 
 .pill-input::placeholder { color: #94a3b8; }
@@ -371,9 +391,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     flex-shrink: 0;
 }
 
-.dot-low    { background: #4ae183; }
-.dot-medium { background: #8ca1f1; }
-.dot-high   { background: var(--error); }
+/* P9.7B: was #4ae183/#8ca1f1 — arbitrary colors unrelated to how the same
+   priority reads everywhere else (List badges, Kanban cards, Gantt bars).
+   Now the same shared tokens those use, so picking "Medium" here looks
+   like the medium-priority tasks the user already sees elsewhere. */
+.dot-low    { background: var(--priority-low-fg); }
+.dot-medium { background: var(--priority-medium-fg); }
+.dot-high   { background: var(--priority-high-fg); }
 
 /* ── Modal footer ────────────────────────────────────────── */
 /* px-8 py-6 border-t flex justify-end gap-3 flex-wrap */
@@ -405,7 +429,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     transition: background 0.15s, transform 0.1s;
 }
 
-.btn-cancel:hover  { background: rgba(0, 30, 101, 0.05); }
+.btn-cancel:hover  { background: rgba(30, 67, 135, 0.05); }
 .btn-cancel:active { transform: scale(0.95); }
 
 /* px-10 py-3 rounded-full bg-primary text-on-primary font-bold
@@ -424,11 +448,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     font-size: 14px;
     font-weight: 700;
     cursor: pointer;
-    box-shadow: 0 4px 6px rgba(0, 30, 101, 0.25);
+    box-shadow: 0 4px 6px rgba(30, 67, 135, 0.25);
     transition: box-shadow 0.15s, transform 0.1s;
 }
 
-.btn-create:hover    { box-shadow: 0 8px 16px rgba(0, 30, 101, 0.3); }
+.btn-create:hover    { box-shadow: 0 8px 16px rgba(30, 67, 135, 0.3); }
 .btn-create:active   { transform: scale(0.95); }
 .btn-create:disabled { opacity: 0.7; cursor: not-allowed; transform: none; }
 
@@ -510,7 +534,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .compose-subject__input::placeholder { color: #94a3b8; font-weight: 400; }
 .compose-subject__input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 4px rgba(0, 30, 101, 0.05);
+    box-shadow: 0 0 0 4px rgba(30, 67, 135, 0.05);
 }
 
 .compose-toolbar {
@@ -560,7 +584,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     background: var(--surface-lowest);
     outline: none;
 }
-.compose-body__input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(0, 30, 101, 0.05); }
+.compose-body__input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(30, 67, 135, 0.05); }
 .compose-body__input::placeholder { color: #94a3b8; }
 
 /* Subtasks: visually secondary to the composed task above it — dashed

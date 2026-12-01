@@ -148,9 +148,8 @@ report). Features are renumbered 1–14 to close the gaps.
   filing system, access control level, and retention period.
 - The system shall tag each record with the division that logged it and the date it was
   logged.
-- The system shall compute a retention due date automatically from the end of the record's
-  period covered (or the date it was logged, if that can't be read) plus its typed
-  retention period, for retention monitoring.
+- The system shall record a retention due date for each record, entered directly by
+  records personnel, for retention monitoring.
 
 ### 11. Records Search and Retrieval
 
@@ -165,9 +164,17 @@ report). Features are renumbered 1–14 to close the gaps.
   passed.
 - The system shall notify records personnel (in-app and by email) when a record's
   retention due date has passed, so it can be reviewed for disposal.
-- The system shall only notify of this; it does not itself record or carry out a disposal
-  action — reviewing and disposing of the physical or electronic record remains a manual
-  process outside the system.
+- The system shall carry a record through a defined disposal lifecycle — Retention,
+  Disposal, Disposal Requested, Awaiting NAP Authority, Authorized for Disposal, and
+  Disposed — recording each transition, its authority reference and notes where
+  applicable, and the staff member responsible, so the status of a record's disposal is
+  tracked in the system rather than only in the office's own paper trail.
+- The system shall allow a record to be Archived instead of disposed of, as a separate
+  branch from the disposal sequence, for records of permanent value.
+- The system does not itself verify compliance with the specific National Archives of the
+  Philippines Records Disposition Schedule for a given record series; NAP authorization is
+  recorded as a reference and notes entered by records personnel, not looked up or
+  enforced automatically.
 
 ### 13. Notification and Alert Management
 

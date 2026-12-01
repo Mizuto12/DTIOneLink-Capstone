@@ -3,7 +3,7 @@
    ========================================================== */
 
 .time-logs-page {
-    --primary: #001e65;
+    --primary: #1E4387;
     --surface: #ffffff;
     --surface-container-low: #eff4ff;
     --surface-container: #e5eeff;
@@ -12,17 +12,52 @@
     --on-surface-variant: #444651;
     --shadow-md: 0 4px 14px rgba(16, 24, 40, 0.06);
     --radius-lg: 20px;
-    --radius-full: 999px;
+    /* --radius-full comes from tokens.css's :root now (loaded first via
+       adminlayout.css) — redeclaring the same name here would be a
+       self-reference, not a fallback (see tokens.css's 2026-11-05 note). */
 
     font-family: 'Inter', system-ui, sans-serif;
     color: var(--on-surface);
     width: 100%;
     /* The layout shell's own padding-top only clears the fixed top bar; this
-       is this page's own breathing room below it — the same role Records'
-       page-level padding-top plays, since neither page carries an in-page
-       header of its own (the sidebar nav already marks "Time Logs" as the
-       active page, so one wasn't adding real wayfinding value here). */
+       is this page's own breathing room below it, above the page-header
+       added in P16.4 below. */
     padding-top: 28px;
+}
+
+/* ---------- Page Header (P16.4) — same .page-header/.page-title/
+   .page-subtitle convention as reports.css (ported for Variation P1), so
+   Time Logs now carries the same on-page title treatment as the other
+   redesigned modules instead of relying solely on the sidebar's active-item
+   highlight for wayfinding. */
+.time-logs-page .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.time-logs-page .page-title {
+    font-size: 32px;
+    line-height: 40px;
+    font-weight: 700;
+    color: var(--primary);
+    letter-spacing: -0.01em;
+    margin: 0;
+}
+
+.time-logs-page .page-subtitle {
+    color: var(--secondary);
+    margin: 4px 0 0 0;
+}
+
+@media (max-width: 480px) {
+    .time-logs-page .page-title {
+        font-size: 24px;
+        line-height: 30px;
+    }
 }
 
 .time-logs-page * { box-sizing: border-box; }
@@ -152,7 +187,7 @@
     background: var(--surface);
     border: 1px solid var(--frame-border);
     border-radius: 12px;
-    box-shadow: 0 12px 32px -8px rgba(0, 30, 101, 0.25);
+    box-shadow: 0 12px 32px -8px rgba(30, 67, 135, 0.25);
 }
 .time-logs-page .tl-cal[hidden] { display: none; }
 
@@ -332,13 +367,18 @@
 }
 
 /* Echoes the "Still signed in" badge's green, so the one day with a live
-   session stands out next to its date without reading as an error/alert. */
+   session stands out next to its date without reading as an error/alert.
+   P16.6: #16a34a on #e7f6ec measured 2.95:1 (axe-core color-contrast),
+   failing the 4.5:1 floor for this text's size. Reuses the same
+   --status-completed-fg/-bg pair tasks-index.css's Completed badge already
+   uses for this exact problem (tokens.css) — same green family, 5.72:1
+   here, no new color invented. */
 .time-logs-page .live-pill {
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.03em;
-    color: #16a34a;
-    background: #e7f6ec;
+    color: var(--status-completed-fg);
+    background: var(--status-completed-bg);
     padding: 2px 8px;
     border-radius: var(--radius-full);
 }
@@ -486,16 +526,19 @@
     border-radius: var(--radius-full);
 }
 
+/* P16.6: same color-contrast fix and same reused tokens as .live-pill
+   above — was #16a34a on #e7f6ec (2.95:1), now --status-completed-fg on
+   --status-completed-bg (5.72:1). */
 .time-logs-page .badge-active {
-    background: #e7f6ec;
-    color: #16a34a;
+    background: var(--status-completed-bg);
+    color: var(--status-completed-fg);
 }
 
 .time-logs-page .badge-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #16a34a;
+    background: var(--status-completed-fg);
 }
 
 /* ---------- Empty state ---------- */

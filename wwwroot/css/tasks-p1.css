@@ -1,0 +1,459 @@
+/* ==========================================================
+   DTI Laguna OneLink — Task Management (Variation P1 port)
+   Source of the design: visual-prototype/variation-p1-production-
+   dashboard-fusion/ *-tasks.html, *-task-details.html,
+   admin-edit-task.html, superadmin-create-task.html and
+   assets/css/tokens.css.
+
+   Everything is scoped under .tm1 (the wrapper on each Task
+   Management page), so dashboards and other modules are not
+   affected. Colours come from tokens.css.
+   ========================================================== */
+
+.tm1 {
+    /* Prototype values with no shared token of the same value. */
+    --p-tint:       #DCEBFC;
+    --p-success-bg: #dcf5e4;
+    --p-success-fg: #166534;
+    --p-warning-bg: #ffefd2;
+    --p-warning-fg: #8a5000;
+    --p-danger-bg:  #fee4e2;
+    --p-danger-fg:  #b42318;
+    --p-info-bg:    #dbe7ff;
+    --p-info-fg:    #1d4ed8;
+    --p-review-bg:  #ece3ff;
+    --p-review-fg:  #6d28d9;
+}
+
+/* ── Page head (.p-page-head) ──────────────────────────────── */
+.tm1 .tm1-page-head { margin: 0 0 24px; }
+.tm1 .tm1-page-head h2 {
+    margin: 0 0 4px;
+    font-family: var(--font-display);
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--on-surface);
+    overflow-wrap: anywhere;
+}
+.tm1 .tm1-page-head p { margin: 0; font-size: 13.5px; color: var(--on-surface-variant); }
+
+/* ── Section head (.p-section-head) ────────────────────────── */
+.tm1 .tm1-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 0 0 16px;
+}
+.tm1 .tm1-section-head h2,
+.tm1 .tm1-section-head h3 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--on-surface);
+}
+.tm1 .tm1-section-head > span { font-size: 12.5px; color: var(--on-surface-variant); }
+
+/* ── Progress bar (.p-progress-track) ──────────────────────── */
+.tm1 .tm1-progress {
+    height: 6px;
+    background: var(--outline-variant);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+.tm1 .tm1-progress > div { height: 100%; background: var(--primary); }
+
+/* ══ Employee: List and Board ══════════════════════════════ */
+.task-management.tm1 .tm-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.task-management.tm1 .tm-toolbar .tm-view-switch { align-self: flex-end; }
+.task-management.tm1 .tm-toolbar .tm-search { flex: 0 0 auto; max-width: 360px; width: 100%; }
+.task-management.tm1 .tm-view-switch {
+    background: var(--p-tint);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-full);
+    padding: 3px;
+}
+.task-management.tm1 .tm-view-btn { color: var(--on-surface-variant); font-weight: 700; }
+.task-management.tm1 .tm-view-btn:hover { background: #fff; color: var(--primary); }
+.task-management.tm1 .tm-view-btn.is-active,
+.task-management.tm1 .tm-view-btn.is-active:hover { background: var(--primary); color: #fff; }
+
+/* List: a plain heading, then one bordered block of rows. */
+.task-management.tm1 .due-panel {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    margin-bottom: 24px;
+}
+.task-management.tm1 .due-panel__head { padding: 0; margin-bottom: 12px; }
+.task-management.tm1 .due-panel__head > .material-symbols-outlined { display: none; }
+.task-management.tm1 .due-panel__head h2 {
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--on-surface);
+}
+.task-management.tm1 .due-panel__count {
+    background: transparent;
+    color: var(--on-surface-variant);
+    margin-left: auto;
+}
+.task-management.tm1 .due-panel__rows {
+    background: var(--surface-container-lowest);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+.task-management.tm1 .due-panel--returned .due-panel__rows { border-left: 4px solid var(--p-warning-fg); }
+.task-management.tm1 .due-row { padding: 14px 16px; margin: 0; border-radius: 0; }
+.task-management.tm1 .due-row__title { font-weight: 600; overflow-wrap: anywhere; }
+.task-management.tm1 .due-row .action-btn {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+    border-radius: var(--radius-md);
+}
+.task-management.tm1 .due-row .action-btn:hover { background: var(--primary-container); }
+
+/* Board: solid blue column heads, white cards, a progress bar. */
+.task-management.tm1 .kanban-board { gap: 16px; }
+.task-management.tm1 .kanban-column { background: transparent; border: 0; padding: 0; }
+.task-management.tm1 .kanban-column .kanban-column__head {
+    background: var(--primary);
+    color: #fff;
+    border-radius: var(--radius-md);
+    margin: 0;
+    padding: 8px 10px;
+    gap: 8px;
+}
+.task-management.tm1 .kanban-column__head > .material-symbols-outlined { display: none; }
+.task-management.tm1 .kanban-column__title { margin: 0; font-size: 12.5px; font-weight: 700; }
+.task-management.tm1 .kanban-column__count {
+    background: #fff;
+    color: var(--primary);
+    margin-left: 0;
+    margin-right: auto;
+}
+.task-management.tm1 .kanban-column__cards { padding: 12px 0 0; }
+.task-management.tm1 .kanban-card { border-radius: var(--radius-lg); padding: 12px; box-shadow: none; }
+.task-management.tm1 .kanban-card:hover { background: var(--surface-container-low); }
+.task-management.tm1 .kanban-card h4.kanban-card__title {
+    margin: 8px 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--primary);
+    overflow-wrap: anywhere;
+}
+.task-management.tm1 .kanban-column--completed .kanban-card h4.kanban-card__title { color: var(--on-surface-variant); }
+.task-management.tm1 .kanban-card .tm1-progress { margin-bottom: 8px; }
+.task-management.tm1 .kanban-column__empty {
+    border: 1px dashed var(--outline-variant);
+    border-radius: var(--radius-lg);
+    text-align: center;
+    color: var(--on-surface-variant);
+}
+
+/* ══ Task Details (employee-task-details.html) ═════════════
+   The Actions → Overview → Comments → Activity sidebar is the
+   established P15.7/P15.8 arrangement and is unchanged. */
+.tm1 .tm1-card {
+    background: var(--surface-container-lowest);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    padding: 20px 24px;
+}
+/* ── View switcher (.p-view-switch) as real links ──────────── */
+.tm1 .tm1-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--p-tint);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-full);
+}
+.tm1 .tm1-switch__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 0 16px;
+    border-radius: var(--radius-full);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--on-surface-variant);
+    text-decoration: none;
+}
+.tm1 .tm1-switch__item:hover { background: #fff; color: var(--primary); }
+.tm1 .tm1-switch__item.is-active,
+.tm1 .tm1-switch__item.is-active:hover { background: var(--primary); color: #fff; }
+.tm1 .tm1-switch__item:focus-visible,
+.tm1 .tm1-row-btn:focus-visible,
+.tm1 .tm1-division:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ══ Admin and SuperAdmin List (admin-tasks.html, superadmin-tasks.html) ══ */
+.tm-list.tm1 > .page-header { display: none; }
+
+/* Status filters: the prototype's compact chips. */
+.tm-list.tm1 .workflow-tiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.tm-list.tm1 .workflow-tile {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 12px;
+    background: var(--p-tint);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-full);
+    box-shadow: none;
+    transform: none;
+}
+.tm-list.tm1 .workflow-tile > .material-symbols-outlined { display: none; }
+.tm-list.tm1 .workflow-tile .tile-label {
+    order: 1;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--on-surface);
+}
+.tm-list.tm1 .workflow-tile .tile-count {
+    order: 2;
+    min-width: 20px;
+    padding: 0 6px;
+    background: #fff;
+    border-radius: var(--radius-full);
+    font-size: 11.5px;
+    line-height: 18px;
+    text-align: center;
+    color: var(--primary);
+}
+.tm-list.tm1 .workflow-tile.is-active { background: var(--primary); border-color: var(--primary); }
+.tm-list.tm1 .workflow-tile.is-active .tile-label { color: #fff; }
+
+/* Division cards. */
+.tm1 .tm1-divisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.tm1 .tm1-division {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 16px;
+    background: var(--surface-container-lowest);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    color: var(--on-surface);
+    text-decoration: none;
+}
+.tm1 .tm1-division:hover { background: var(--p-tint); }
+.tm1 .tm1-division.is-active { border: 2px solid var(--primary); padding: 11px 15px; }
+.tm1 .tm1-division__name { font-size: 12px; font-weight: 700; color: var(--on-surface-variant); }
+.tm1 .tm1-division__count strong { font-size: 20px; }
+.tm1 .tm1-division__late { font-size: 12px; color: var(--on-surface-variant); }
+.tm1 .tm1-division__late.is-late { color: var(--p-danger-fg); font-weight: 700; }
+
+/* The list: plain toolbar, then a bordered table with a blue header. */
+.tm-list.tm1 .glass-card { background: transparent; border: 0; box-shadow: none; border-radius: 0; padding: 0; overflow: visible; }
+.tm-list.tm1 .card-toolbar,
+.tm-list.tm1 .filter-row { padding: 0 0 12px; border: 0; }
+.tm-list.tm1 .search-input { background: #fff; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); font-style: normal; }
+.tm-list.tm1 .filter-select { background: #fff; border: 1px solid var(--outline-variant); }
+.tm-list.tm1 .btn-primary-pill { border-radius: var(--radius-md); text-transform: none; letter-spacing: 0; }
+.tm-list.tm1 .table-scroll {
+    background: var(--surface-container-lowest);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+}
+.tm-list.tm1 .task-table thead th {
+    background: var(--primary);
+    color: #fff;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 12px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+.tm-list.tm1 .pagination-bar { padding: 12px 0 0; border: 0; }
+.tm1 .tm1-tag { display: inline-block; padding: 3px 9px; background: var(--p-tint); border-radius: var(--radius-full); font-size: 11px; font-weight: 700; color: var(--on-surface-variant); }
+.tm1 .tm1-row-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 12px;
+    margin: 2px;
+    background: #fff;
+    border: 1px solid var(--outline);
+    border-radius: var(--radius-md);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-surface);
+    text-decoration: none;
+    white-space: nowrap;
+}
+.tm1 .tm1-row-btn:hover { background: var(--p-tint); }
+.tm1 .tm1-row-btn.review-btn { background: var(--primary); border-color: var(--primary); color: #fff; }
+.tm1 .tm1-row-btn.review-btn:hover { background: var(--primary-container); }
+
+@media (min-width: 768px) {
+    .tm-list.tm1 .task-table td { padding-left: 10px; padding-right: 10px; }
+    .tm-list.tm1 .task-table thead th { padding-left: 10px; padding-right: 10px; }
+    .tm-list.tm1 .task-table .td-last { text-align: right; }
+}
+
+/* ══ Board and Timeline inside Task Management ═════════════ */
+.a1d.a1d--ledger-only,
+.s1d.s1d--board-only { padding-top: 0; }
+.a1d .a1d-layout.a1d-layout--single,
+.s1d .s1d-layout.s1d-layout--single { grid-template-columns: minmax(0, 1fr); }
+
+@media (max-width: 599px) {
+    .tm1 .tm1-switch { display: flex; width: 100%; }
+    .tm1 .tm1-switch__item { flex: 1; min-height: 40px; }
+    .tm1 .tm1-row-btn { min-height: 40px; }
+    .tm-list.tm1 .workflow-tile { min-height: 40px; }
+}
+
+.tm1.tm1--standalone { padding-top: 32px; }
+
+/* Table: edge to edge inside its border. */
+.tm-list.tm1 .table-scroll { padding: 0; }
+.tm-list.tm1 .table-scroll .task-table { padding: 0; }
+.tm-list.tm1 .task-table thead th { border-radius: 0; }
+.tm-list.tm1 .task-table thead th:first-child,
+.tm-list.tm1 .task-row .td-first { padding-left: 16px; }
+.tm-list.tm1 .task-table thead th:last-child,
+.tm-list.tm1 .task-row .td-last { padding-right: 12px; }
+
+/* Wide screens: with the Actions column (and Division office-wide). */
+@media (min-width: 1200px) {
+    .tm-list.tm1 .col-employee { width: 16%; }
+    .tm-list.tm1 .col-task     { width: 19%; }
+    .tm-list.tm1 .col-due      { width: 14%; }
+    .tm-list.tm1 .col-progress { width: 14%; }
+    .tm-list.tm1 .col-priority { width: 8%; }
+    .tm-list.tm1 .col-status   { width: 13%; }
+    .tm-list.tm1 .col-division { width: 76px; }
+    .tm-list.tm1 .col-actions  { width: 100px; }
+    .tm-list.tm1 .task-row .td-due .td-date { white-space: normal; }
+}
+@media (min-width: 768px) {
+    .tm-list.tm1 .task-row .td-status .risk-reason { white-space: normal; }
+    .tm-list.tm1 .task-row .td-last .tm1-row-btn { display: flex; width: 76px; margin: 3px 0 3px auto; }
+}
+
+/* ── Badges (.p-badge) and table (.p-table) ────────────────── */
+.tm1 .tm1-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    background: var(--p-tint);
+    color: var(--on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 700;
+}
+.tm1 .tm1-badge--in-progress { background: var(--p-info-bg); color: var(--p-info-fg); }
+.tm1 .tm1-badge--for-review { background: var(--p-review-bg); color: var(--p-review-fg); }
+.tm1 .tm1-badge--returned-for-correction { background: var(--p-warning-bg); color: var(--p-warning-fg); }
+.tm1 .tm1-badge--completed { background: var(--p-success-bg); color: var(--p-success-fg); }
+.tm1 .tm1-badge--overdue,
+.tm1 .tm1-badge--priority-high { background: var(--p-danger-bg); color: var(--p-danger-fg); }
+.tm1 .tm1-badge--priority-medium { background: var(--p-warning-bg); color: var(--p-warning-fg); }
+.tm1 .tm1-badge--priority-low { background: var(--p-success-bg); color: var(--p-success-fg); }
+.tm1 .tm1-sub { font-size: 12.5px; color: var(--on-surface-variant); }
+.tm1 .tm1-table-wrap { border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); overflow: hidden; }
+.tm1 .tm1-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface-container-lowest); }
+.tm1 .tm1-table th { padding: 10px 12px; background: var(--primary); color: #fff; font-size: 11.5px; text-align: left; }
+.tm1 .tm1-table td { padding: 10px 12px; border-bottom: 1px solid var(--outline-variant); vertical-align: middle; overflow-wrap: anywhere; }
+.tm1 .tm1-table tr:last-child td { border-bottom: 0; }
+@media (max-width: 767px) {
+    .tm1 .tm1-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .tm1 .tm1-table tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--outline-variant); }
+    .tm1 .tm1-table tr:last-child { border-bottom: 0; }
+    .tm1 .tm1-table td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px; border: 0; text-align: right; }
+    .tm1 .tm1-table td[data-label]::before { content: attr(data-label); font-weight: 700; color: var(--on-surface-variant); text-align: left; }
+    .tm1 .tm1-table td:empty { display: none; }
+}
+
+/* ══ Main Task Details ═════════════════════════════════════ */
+.mtd.tm1 .mtd-page-head-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.mtd.tm1 .tm1-progress-card { margin: 0 0 24px; }
+.tm1 .tm1-progress-card__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.tm1 .tm1-progress-card__label { font-size: 12.5px; color: var(--on-surface-variant); }
+.tm1 .tm1-progress-card__value { font-size: 22px; font-weight: 600; }
+.tm1 .tm1-progress-card__due { text-align: right; }
+.tm1 .tm1-progress-card__date { font-size: 14px; font-weight: 600; }
+.tm1 .tm1-progress-card__due.is-danger .tm1-progress-card__date { color: var(--p-danger-fg); }
+.tm1 .tm1-progress-card__hint { margin: 10px 0 0; font-size: 12.5px; color: var(--on-surface-variant); }
+
+/* ══ Edit ══════════════════════════════════════════════════ */
+@media (min-width: 768px) {
+    .edit-task.tm1 .et-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.edit-task.tm1 .et-aside-meta .et-stat-row { margin-top: 0; padding-top: 0; border-top: 0; flex-wrap: wrap; }
+/* Fields this viewer can't change look locked (they were already read-only). */
+.edit-task.tm1 .is-assignment-only .et-input[readonly],
+.edit-task.tm1 .is-assignment-only textarea[readonly] {
+    background: #eceef3;
+    color: var(--on-surface-variant);
+    cursor: not-allowed;
+}
+.edit-task.tm1 .is-assignment-only .et-priority-pill:has(input:disabled) {
+    background: #eceef3;
+    border-color: var(--outline-variant);
+    color: var(--on-surface-variant);
+    cursor: not-allowed;
+}
+.edit-task.tm1 .is-assignment-only .et-priority-pill:has(input:disabled:checked) {
+    background: var(--on-surface-variant);
+    border-color: var(--on-surface-variant);
+    color: #fff;
+}
+
+/* ══ Create (.p-form-section) ══════════════════════════════ */
+.tm1-create .tm1-form-section {
+    margin: 0 0 16px;
+    padding: 16px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    background: #fff;
+}
+.tm1-create .tm1-form-section .compose-section-title { margin: 0 0 4px; padding: 0; border: 0; font-size: 14.5px; color: var(--on-surface); }
+.tm1-create .tm1-form-section__sub { margin: 0 0 12px; font-size: 12.5px; color: var(--on-surface-variant); }
+.tm1-create .tm1-form-section .compose-to-row,
+.tm1-create .tm1-form-section .compose-subject,
+.tm1-create .tm1-form-section .compose-toolbar { margin: 0; padding: 0; border: 0; }
+.tm1-create .tm1-form-section .compose-subject { flex-direction: column; align-items: stretch; gap: 6px; }
+.tm1-create .tm1-form-section .compose-subtasks { margin: 12px 0 0; }
+.tm1-create .tm1-form-section .field-group:last-child { margin-bottom: 0; }
+.tm1-create .priority-row { flex-wrap: wrap; }
+.tm1-create #taskTypeRow .priority-pill { border-radius: var(--radius-full); }
+.tm1-create #taskTypeRow input:checked + .priority-pill { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+.task-details.tm1 .td-empty { color: var(--on-surface-variant); }
+
+/* The buttons' screen-reader text stays inside the scrolling table instead of
+   widening the page. */
+.tm-list.tm1 .tm1-row-btn,
+.tm1 .tm1-table .tm1-row-btn { position: relative; }
+.tm-list.tm1 .table-scroll { position: relative; }
+
+.mtd.tm1 .mtd-delete-disabled { color: var(--on-surface-variant); }
+.task-management.tm1 .task-delete-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.edit-task.tm1 .et-input:focus-visible,
+.edit-task.tm1 .et-input:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Review: the submitted proof file is no longer on the server. */
+.task-review .tr-proof-missing { padding: 12px 16px; border: 1px solid #8a5000; border-radius: 8px; background: #ffefd2; color: #5c3600; }

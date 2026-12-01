@@ -60,6 +60,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var hint = document.getElementById('tpStatusHint');
     var fileInput = document.getElementById('tpFile');
     var remarksInput = document.getElementById('tpRemarks');
+    var resultInput = document.getElementById('tpResult');
     var taskId = Number(form.getAttribute('data-task-id'));
 
     // ── Close on a click outside the form, unless something's been picked
@@ -68,6 +69,9 @@ document.addEventListener('DOMContentLoaded', function () {
     var touched = false;
     fileInput.addEventListener('change', function () { touched = true; });
     remarksInput.addEventListener('input', function () { touched = true; });
+    if (resultInput) {
+        resultInput.addEventListener('input', function () { touched = true; });
+    }
 
     if (modal) {
         modal.addEventListener('click', function (e) {
@@ -139,6 +143,11 @@ document.addEventListener('DOMContentLoaded', function () {
         body.append('Id', String(taskId));
         body.append('ProofFile', fileInput.files[0]);
         body.append('Remarks', remarksInput.value || '');
+        // Added 2026-11-05: this field existed on the view, ViewModel, and
+        // controller since the Task Result feature shipped, but was never
+        // added here — every submission silently discarded it. See
+        // offline-sync.js's replayProof for the matching offline-queue fix.
+        body.append('Result', resultInput ? (resultInput.value || '') : '');
         body.append('__RequestVerificationToken', getCsrfToken());
 
         fetch('/Employee/SubmitProof', { method: 'POST', body: body })
@@ -179,6 +188,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     window.DTIOffline.queueProof({
                         taskId: taskId,
                         remarks: remarksInput.value || '',
+                        result: resultInput ? (resultInput.value || '') : '',
                         file: fileInput.files[0]
                     }).then(function () {
                         submitBtn.disabled = false;

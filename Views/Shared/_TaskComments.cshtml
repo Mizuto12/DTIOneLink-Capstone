@@ -1,0 +1,51 @@
+@model DTIOneLink.Models.TaskCommentsPanel
+@{
+    // Newest first, as before.
+    var comments = Model.Comments.OrderByDescending(c => c.CreatedAt).ToList();
+}
+<section class="@(Model.Embedded ? "td-comments" : "tw-panel td-comments")" id="comments"
+         aria-labelledby="@(Model.Embedded ? null : "tw-comments-title")"
+         aria-label="@(Model.Embedded ? "Comments" : null)">
+    @if (!Model.Embedded)
+    {
+        <div class="tw-panel__head">
+            <h3 id="tw-comments-title">Comments</h3>
+            <span>@comments.Count</span>
+        </div>
+    }
+    @if (comments.Count > 0)
+    {
+        <ul class="tw-comments">
+            @foreach (var comment in comments)
+            {
+                var when = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(comment.CreatedAt);
+                <li>
+                    <span class="tw-avatar" aria-hidden="true">@DTIOneLink.Helpers.DisplayHelpers.GetInitials(comment.Author?.FullName, null)</span>
+                    <div>
+                        <div class="tw-comment__who">
+                            <strong>@(comment.Author?.FullName ?? "Unknown")</strong>
+                            <time datetime="@when.ToString("yyyy-MM-ddTHH:mm")">@when.ToString("MMM d, yyyy, h:mm tt")</time>
+                        </div>
+                        <p>@comment.Text</p>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p class="tw-muted" style="margin-bottom:12px;">No comments yet.</p>
+    }
+    <form asp-controller="Employee" asp-action="AddComment" method="post" class="tw-comment-form">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="taskId" value="@Model.TaskId" />
+        @if (!string.IsNullOrEmpty(Model.ReturnTo))
+        {
+            <input type="hidden" name="returnTo" value="@Model.ReturnTo" />
+        }
+        <textarea name="text" class="tw-comment-input" aria-label="Write a comment" placeholder="Write a comment..." rows="2" maxlength="1000" required>@Model.Draft</textarea>
+        <button type="submit" class="tw-btn tw-btn--small">
+            <span class="material-symbols-outlined" aria-hidden="true">send</span>Comment
+        </button>
+    </form>
+</section>

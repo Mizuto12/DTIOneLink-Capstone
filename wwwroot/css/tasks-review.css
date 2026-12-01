@@ -7,8 +7,8 @@
    already loaded by AdminLayout.cshtml.
    ========================================================================== */
 .task-review {
-    --tr-primary: #001e65;
-    --tr-primary-container: #1d357e;
+    --tr-primary: #1E4387;
+    --tr-primary-container: #2F5597;
     --tr-primary-fixed: #dce1ff;
     --tr-on-primary: #ffffff;
     --tr-surface: #f8f9ff;
@@ -87,6 +87,17 @@
 .task-review .tr-info-row strong {
     font-weight: 700;
     margin-right: 4px;
+}
+
+/* Cycle 4: prior-decision context, visually set apart from the current
+   submission's own Remarks/Result below it so it reads as history, not as
+   part of what's being decided right now. */
+.task-review .tr-info-row--previous {
+    padding: 8px 10px;
+    background-color: var(--tr-surface-container-high, #f1f1f6);
+    border-radius: var(--tr-radius-sm, 8px);
+    color: var(--tr-on-surface-variant, #444651);
+    font-style: italic;
 }
 
 /* Embedded preview — was a text-only "Preview" link opening a new tab;

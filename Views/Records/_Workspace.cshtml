@@ -1,0 +1,30 @@
+@model string
+@* Records workspace heading and tabs: Records, Masterlists and Digital Locker
+   (variation-p1 renderWorkspaceTabs). The model is the current tab:
+   "records", "masterlists" or "locker". Each tab is its own address. *@
+@{
+    var role = Context.Session.GetString("UserRole");
+    var about = role == "SuperAdmin"
+        ? "Every record office-wide."
+        : role == "Admin"
+            ? "Records of your division, and records you logged yourself."
+            : "Records you have logged.";
+    var tabs = new[]
+    {
+        (Key: "records", Label: "Records", Icon: "folder_open", Url: Url.Action("Index", "Records")),
+        (Key: "masterlists", Label: "Masterlists", Icon: "save", Url: Url.Action("Index", "Records", new { view = "masterlists" })),
+        (Key: "locker", Label: "Digital Locker", Icon: "lock", Url: Url.Action("FileBrowser", "Records")),
+    };
+}
+<div class="rp1-page-head">
+    <h2>Records Management@(role == "SuperAdmin" ? " — Office-Wide" : "")</h2>
+    <p>@about</p>
+</div>
+<nav class="rp1-tabs" aria-label="Records workspace">
+    @foreach (var tab in tabs)
+    {
+        <a class="rp1-tab @(Model == tab.Key ? "is-active" : "")" href="@tab.Url" aria-current="@(Model == tab.Key ? "page" : null)">
+            <span class="material-symbols-outlined" aria-hidden="true">@tab.Icon</span>@tab.Label
+        </a>
+    }
+</nav>

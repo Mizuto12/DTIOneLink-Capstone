@@ -180,6 +180,48 @@ public class TaskWorkflowTests
         Assert.False(TaskWorkflow.IsOverdue(TaskWorkflow.InProgress, inAnHour));
     }
 
+    [Fact]
+    public void IsDueForRecurrence_DueLaterTodayAtASpecificTime_NotYetDue()
+    {
+        var inAnHour = TimeZoneHelper.PhilippineNow.AddHours(1);
+        Assert.False(TaskWorkflow.IsDueForRecurrence(inAnHour, TimeZoneHelper.PhilippineNow));
+    }
+
+    [Fact]
+    public void IsDueForRecurrence_DueEarlierTodayAtASpecificTime_IsDue()
+    {
+        var anHourAgo = TimeZoneHelper.PhilippineNow.AddHours(-1);
+        Assert.True(TaskWorkflow.IsDueForRecurrence(anHourAgo, TimeZoneHelper.PhilippineNow));
+    }
+
+    [Fact]
+    public void IsDueForRecurrence_MidnightDueToday_NotDueUntilTheDayEnds()
+    {
+        // A midnight DueDate means "by the end of that day" (EffectiveDueMoment),
+        // same as IsOverdue — so it must NOT be due for its next occurrence
+        // the instant that calendar day begins.
+        var midnightToday = TimeZoneHelper.PhilippineToday;
+        Assert.False(TaskWorkflow.IsDueForRecurrence(midnightToday, TimeZoneHelper.PhilippineNow));
+    }
+
+    [Fact]
+    public void IsDueForRecurrence_MidnightDueYesterday_IsDue()
+    {
+        var midnightYesterday = TimeZoneHelper.PhilippineToday.AddDays(-1);
+        Assert.True(TaskWorkflow.IsDueForRecurrence(midnightYesterday, TimeZoneHelper.PhilippineNow));
+    }
+
+    [Fact]
+    public void IsDueForRecurrence_AgreesWithIsOverdue_ForTheSameDueMoment()
+    {
+        // The whole point of sharing EffectiveDueMoment: these two must
+        // never disagree about whether a due moment has passed.
+        var due = TimeZoneHelper.PhilippineNow.AddHours(-2);
+        Assert.Equal(
+            TaskWorkflow.IsOverdue(TaskWorkflow.InProgress, due),
+            TaskWorkflow.IsDueForRecurrence(due, TimeZoneHelper.PhilippineNow));
+    }
+
     [Theory]
     [InlineData(TaskWorkflow.InProgress, "In Progress")]
     [InlineData(TaskWorkflow.ForReview, "For Review")]

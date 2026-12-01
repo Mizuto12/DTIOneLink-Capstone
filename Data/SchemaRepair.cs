@@ -272,6 +272,43 @@ END");
 IF COL_LENGTH(N'dbo.TaskItems', N'Recurrence') IS NULL
     ALTER TABLE dbo.TaskItems ADD Recurrence nvarchar(20) NULL;");
 
+            // AddLockerFolders — matches the migration of the same name exactly.
+            await db.Database.ExecuteSqlRawAsync(@"
+IF OBJECT_ID(N'dbo.LockerFolders', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.LockerFolders (
+        Id        int IDENTITY(1,1) NOT NULL CONSTRAINT PK_LockerFolders PRIMARY KEY,
+        UserId    int           NOT NULL,
+        Name      nvarchar(100) NOT NULL,
+        CreatedAt datetime2     NOT NULL CONSTRAINT DF_LockerFolders_CreatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_LockerFolders_Users_UserId
+            FOREIGN KEY (UserId) REFERENCES dbo.Users (Id) ON DELETE NO ACTION
+    );
+    CREATE UNIQUE INDEX IX_LockerFolders_UserId_Name ON dbo.LockerFolders (UserId, Name);
+END
+
+IF OBJECT_ID(N'dbo.LockerFolderAssignments', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.LockerFolderAssignments (
+        Id           int IDENTITY(1,1) NOT NULL CONSTRAINT PK_LockerFolderAssignments PRIMARY KEY,
+        UserId       int NOT NULL,
+        AttachmentId int NOT NULL,
+        FolderId     int NOT NULL,
+        CONSTRAINT FK_LockerFolderAssignments_Users_UserId
+            FOREIGN KEY (UserId) REFERENCES dbo.Users (Id) ON DELETE NO ACTION,
+        CONSTRAINT FK_LockerFolderAssignments_RecordAttachments_AttachmentId
+            FOREIGN KEY (AttachmentId) REFERENCES dbo.RecordAttachments (Id) ON DELETE CASCADE,
+        CONSTRAINT FK_LockerFolderAssignments_LockerFolders_FolderId
+            FOREIGN KEY (FolderId) REFERENCES dbo.LockerFolders (Id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IX_LockerFolderAssignments_UserId_AttachmentId ON dbo.LockerFolderAssignments (UserId, AttachmentId);
+END");
+
+            // AddLockerFolderUpdatedAt
+            await db.Database.ExecuteSqlRawAsync(@"
+IF COL_LENGTH(N'dbo.LockerFolders', N'UpdatedAt') IS NULL
+    ALTER TABLE dbo.LockerFolders ADD UpdatedAt datetime2 NULL;");
+
             // AddTaskReviewDueDate
             await db.Database.ExecuteSqlRawAsync(@"
 IF COL_LENGTH(N'dbo.TaskItems', N'ReviewDueDate') IS NULL

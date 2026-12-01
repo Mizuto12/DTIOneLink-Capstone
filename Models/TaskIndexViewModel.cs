@@ -12,6 +12,11 @@ namespace DTIOneLink.Models
         // The current page of tasks.
         public List<TaskItem> Tasks { get; set; } = new();
 
+        // Tasks on this page the viewer may see but not manage (personally
+        // assigned from another division): rows open the read-only details
+        // page and offer no Review button.
+        public HashSet<int> ViewOnlyTaskIds { get; set; } = new();
+
         // Raw search text, as submitted (trimmed). Null/empty = no search.
         public string? Search { get; set; }
 
@@ -28,6 +33,10 @@ namespace DTIOneLink.Models
         // Null = every employee in scope.
         public int? EmployeeId { get; set; }
 
+        // SuperAdmin only. A dashboard board column (see Services/WorkBoard):
+        // only tasks in which somebody's part is at this stage. Null = off.
+        public string? Stage { get; set; }
+
         // One of: all, today, next7, this-month.
         public string Due { get; set; } = "all";
 
@@ -41,6 +50,11 @@ namespace DTIOneLink.Models
         // True for SuperAdmin (ManageOfficeWideTasks) — controls whether the
         // department filter is rendered at all. Never trust a posted
         // Department value from a caller for whom this is false.
+        // Office-wide only: the division cards above the list.
+        public record DivisionSummary(string Division, int Tasks, int Overdue);
+        public List<DivisionSummary> DivisionSummaries { get; set; } = new();
+        public HashSet<int> MainTaskIdsWithSubtasks { get; set; } = new();
+
         public bool IsOfficeWide { get; set; }
 
         // Dropdown options, already limited to what this user may see.
@@ -58,7 +72,7 @@ namespace DTIOneLink.Models
 
         public bool HasActiveFilters =>
             !string.IsNullOrEmpty(Search) || Status != "all" || Priority != "all" ||
-            !string.IsNullOrEmpty(Department) || EmployeeId.HasValue || Due != "all";
+            !string.IsNullOrEmpty(Department) || EmployeeId.HasValue || Due != "all" || Stage != null;
 
         // Query-string values for links, with optional overrides. Defaults
         // are omitted to keep URLs short.
@@ -74,6 +88,7 @@ namespace DTIOneLink.Models
             if (!string.IsNullOrEmpty(Department)) values["department"] = Department;
             if (EmployeeId.HasValue) values["employeeId"] = EmployeeId.Value.ToString();
             if (Due != "all") values["due"] = Due;
+            if (Stage != null) values["stage"] = Stage;
             if (Sort != "newest") values["sort"] = Sort;
 
             var effectivePage = page ?? 1;

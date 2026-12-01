@@ -108,6 +108,45 @@
     return svg;
   }
 
+  // Bar chart (Variation P1, Admin dashboard): opt in with
+  // data-variant="bars" on the chart container. Same weekly counts as the
+  // sparkline. Built from HTML so labels stay readable at any width; each
+  // week is a list item with its own spoken text.
+  function buildBars(weeks) {
+    const max = Math.max(...weeks.map(w => w.count), 1);
+    const list = document.createElement('ol');
+    list.className = 'ct-bars';
+    weeks.forEach((w, i) => {
+      const item = document.createElement('li');
+      item.className = `ct-bars__week${i === weeks.length - 1 ? ' is-current' : ''}`;
+      item.title = `Week of ${fullMonthDay(w.weekStart)}: ${w.count} completed`;
+
+      const spoken = document.createElement('span');
+      spoken.className = 'ct-bars__sr';
+      spoken.textContent = item.title + (i === weeks.length - 1 ? ' (current week)' : '');
+
+      const plot = document.createElement('span');
+      plot.className = 'ct-bars__plot';
+      plot.setAttribute('aria-hidden', 'true');
+      const value = document.createElement('span');
+      value.className = 'ct-bars__value';
+      value.textContent = String(w.count);
+      const bar = document.createElement('span');
+      bar.className = 'ct-bars__bar';
+      bar.style.height = `${(w.count / max) * 100}%`;
+      plot.append(value, bar);
+
+      const label = document.createElement('span');
+      label.className = 'ct-bars__label';
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = monthDay(w.weekStart);
+
+      item.append(spoken, plot, label);
+      list.appendChild(item);
+    });
+    return list;
+  }
+
   function render(data) {
     if (scopeEl) {
       scopeEl.textContent = data.scopeLabel || '';
@@ -131,6 +170,11 @@
     }
 
     chart.innerHTML = '';
+    if (chart.dataset.variant === 'bars') {
+      if (subEl) subEl.textContent = `${total} completed in the last 8 weeks, by week starting date. Current week highlighted.`;
+      chart.appendChild(buildBars(weeks));
+      return;
+    }
     chart.appendChild(buildSparkline(weeks));
 
     const labelsRow = document.createElement('div');

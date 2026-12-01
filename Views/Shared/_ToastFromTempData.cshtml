@@ -1,0 +1,19 @@
+@* P8: additive, generic bridge from the common TempData feedback keys
+   several controllers already set (TempData["SuccessMessage"] /
+   TempData["ErrorMessage"]) to the new shared toast system. This does
+   NOT remove or replace any view's existing inline rendering of those
+   same keys — some views (e.g. Views/UserManagement/Index.cshtml)
+   already render their own dismissible inline notice from the same
+   TempData entry. Showing both is intentional for this phase: it is
+   strictly additive (nothing a user could previously see stops being
+   shown), and module-specific consolidation onto toast-only feedback
+   is left to each module's own P9-P13 transformation phase, once an
+   authenticated pass can confirm the visual result end-to-end. *@
+@if (TempData["SuccessMessage"] is string ptSuccess && !string.IsNullOrWhiteSpace(ptSuccess))
+{
+    <script>document.addEventListener('DOMContentLoaded', function () { if (window.showToast) window.showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(ptSuccess)), { tone: 'success' }); }); </script>
+}
+@if (TempData["ErrorMessage"] is string ptError && !string.IsNullOrWhiteSpace(ptError))
+{
+    <script>document.addEventListener('DOMContentLoaded', function () { if (window.showToast) window.showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(ptError)), { tone: 'error', duration: 7000 }); }); </script>
+}

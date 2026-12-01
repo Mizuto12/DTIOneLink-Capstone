@@ -210,4 +210,92 @@ public class ReportsExcelTests
 
         Assert.Equal("Ordinary Task Title", ws.Cell(2, 4).GetString());
     }
+
+    // ---------- Task Result column (2026-11-02) ----------
+
+    [Fact]
+    public void DetailSheet_HasResultAsTheNinthColumnHeader()
+    {
+        var bytes = ReportsExcel.Build(SampleSheet());
+        using var wb = Reopen(bytes);
+        var ws = wb.Worksheet("Report Items");
+
+        Assert.Equal("Result", ws.Cell(1, 9).GetString());
+        Assert.True(ws.Cell(1, 9).Style.Font.Bold);
+    }
+
+    [Fact]
+    public void DetailSheet_RowWithResult_ExportsItInTheResultColumn()
+    {
+        var rows = new List<ReportsExcel.Row>
+        {
+            new("LOG-1", "Task History", "Proof submitted for review: Quarterly Report", "Juan Dela Cruz",
+                "Proof Submitted · TASK-0001", null, DateTime.UtcNow, "25 MSMEs assisted."),
+        };
+        var bytes = ReportsExcel.Build(SampleSheet(rows));
+        using var wb = Reopen(bytes);
+        var ws = wb.Worksheet("Report Items");
+
+        Assert.Equal("25 MSMEs assisted.", ws.Cell(2, 9).GetString());
+    }
+
+    [Fact]
+    public void DetailSheet_RowWithNullResult_ResultColumnIsBlankAndExportDoesNotThrow()
+    {
+        // Active/Completed Tasks and Records rows have no single submission
+        // to attribute a result to — Result is null for them by design, not
+        // a missing-data bug. Must not throw building the workbook.
+        var exception = Record.Exception(() => ReportsExcel.Build(SampleSheet()));
+        Assert.Null(exception);
+
+        var bytes = ReportsExcel.Build(SampleSheet());
+        using var wb = Reopen(bytes);
+        var ws = wb.Worksheet("Report Items");
+
+        // SampleSheet's default rows never set Result.
+        Assert.Equal("", ws.Cell(2, 9).GetString());
+        Assert.Equal("", ws.Cell(3, 9).GetString());
+        Assert.Equal("", ws.Cell(4, 9).GetString());
+    }
+
+    [Fact]
+    public void DetailSheet_MultipleRowsWithDifferentResults_EachKeepsItsOwnValue()
+    {
+        // Two submissions on the same task (e.g. two assignees covering two
+        // legs of one activity) must never bleed into or overwrite each other.
+        var rows = new List<ReportsExcel.Row>
+        {
+            new("LOG-1", "Task History", "Proof submitted: Loan Fair (Biñan)", "Employee One",
+                "Proof Submitted · TASK-0001", null, DateTime.UtcNow, "87 loan applications, 25 approved."),
+            new("LOG-2", "Task History", "Proof submitted: Loan Fair (Pagsanjan)", "Employee Two",
+                "Proof Submitted · TASK-0001", null, DateTime.UtcNow, "152 loan applications, 88 approved."),
+        };
+        var bytes = ReportsExcel.Build(SampleSheet(rows));
+        using var wb = Reopen(bytes);
+        var ws = wb.Worksheet("Report Items");
+
+        Assert.Equal("87 loan applications, 25 approved.", ws.Cell(2, 9).GetString());
+        Assert.Equal("152 loan applications, 88 approved.", ws.Cell(3, 9).GetString());
+    }
+
+    [Theory]
+    [InlineData("=SUM(A1:A99)")]
+    [InlineData("+1")]
+    public void DetailSheet_ResultStartingWithFormulaTriggerCharacter_IsStoredAsLiteralText(string dangerousResult)
+    {
+        // Result is free text an employee typed, same formula-injection
+        // guard as Title/ID above.
+        var rows = new List<ReportsExcel.Row>
+        {
+            new("LOG-1", "Task History", "Proof submitted", "Someone", "tag", null, DateTime.UtcNow, dangerousResult),
+        };
+        var bytes = ReportsExcel.Build(SampleSheet(rows));
+        using var wb = Reopen(bytes);
+        var ws = wb.Worksheet("Report Items");
+
+        var cell = ws.Cell(2, 9);
+        Assert.False(cell.HasFormula);
+        Assert.Equal(XLDataType.Text, cell.DataType);
+        Assert.Equal(dangerousResult, cell.GetString());
+    }
 }

@@ -56,512 +56,389 @@
     };
     var typeInfo = TaskTypeInfo(task.TaskType);
 
-    string GetInitials(string? fullName)
-    {
-        if (string.IsNullOrWhiteSpace(fullName)) return "NA";
-        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 2) return $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
-        return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant();
-    }
-    var currentUserInitials = GetInitials(Context.Session.GetString("FullName"));
-    var comments = task.Comments?.OrderByDescending(c => c.CreatedAt).ToList() ?? new();
+    var comments = task.Comments?.ToList() ?? new();
 
     var creatorName = task.CreatedBy?.FullName;
     var creatorLabel = string.IsNullOrWhiteSpace(creatorName) ? "Unknown" : creatorName;
 
-    // Combines the Main Task's own activity with every subtask's — one
-    // chronological timeline for the whole directive, newest first, with
-    // "Created this task" folded in by its real date rather than pinned first.
-    // Which tabs this task actually has something to show in — a Direct
-    // Admin / Whole Office task assigned to someone else has exactly one
-    // (People), so the tab bar itself is skipped and that content just
-    // renders directly; a populated Department Directive has three.
+    // Which sections this task has: People when it is assigned directly
+    // (no subtasks); Subtasks for a Department Directive.
     var showPeopleTab = !subtasks.Any() && task.Assignments != null && task.Assignments.Any();
     var showSubtasksTab = DTIOneLink.Services.TaskTypes.DepartmentDirective == task.TaskType;
-    var showDiscussionHistoryTabs = !canOpenFullDetails;
-    var tabCount = (showSubtasksTab ? 1 : 0) + (showPeopleTab ? 1 : 0) + (showDiscussionHistoryTabs ? 2 : 0);
-    var showTabBar = tabCount > 1;
-    var defaultTab = showSubtasksTab ? "subtasks" : showPeopleTab ? "people" : showDiscussionHistoryTabs ? "discussion" : null;
+    var isWholeOffice = task.TaskType == DTIOneLink.Services.TaskTypes.WholeOffice;
+    var assigneeCount = task.Assignments?.Count ?? 0;
+    // Same split as TasksController.CanReviewSubmission: the OPD reviews Direct
+    // Admin / Whole Office work, the department's Admin reviews a Department
+    // Directive's direct assignees (including a resubmission after Returned).
+    DTIOneLink.Models.TaskSubmission? PendingReview(DTIOneLink.Models.TaskAssignment a) =>
+        isOpd == isAssignedByOpd && DTIOneLink.Services.TaskWorkflow.Normalize(a.Status) == DTIOneLink.Services.TaskWorkflow.ForReview
+            ? task.Submissions.Where(s => s.TaskAssignmentId == a.Id && s.Decision == null)
+                              .OrderByDescending(s => s.SubmittedAt).FirstOrDefault()
+            : null;
+    var showEdit = isOpd || (!isAssignedByOpd && !subtasks.Any());
+    var hasActions = isOpd || myAssignment != null || canOpenFullDetails || showEdit;
 
-    var allActivities = (task.Activities ?? new List<DTIOneLink.Models.TaskActivity>())
-        .Concat(subtasks.SelectMany(s => s.Activities ?? new List<DTIOneLink.Models.TaskActivity>()));
-    var activityEntries = allActivities
-        .Select(a => new
-        {
-            When = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(a.OccurredAt),
-            User = a.PerformedBy?.FullName ?? "Unknown",
-            Details = (string?)a.Details,
-            Dot = a.ActivityType switch
-            {
-                "validated" => (a.Details ?? "").StartsWith("Submission approved") ? "approved" : "returned",
-                "proof-submitted" => "submitted",
-                "status-changed" => "status",
-                _ => "default"
-            },
-            Download = a.RelatedSubmission
-        })
-        .Append(new
-        {
-            When = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(task.CreatedAt),
-            User = creatorLabel,
-            Details = (string?)"Created this task.",
-            Dot = "default",
-            Download = (DTIOneLink.Models.TaskSubmission?)null
-        })
-        .OrderByDescending(e => e.When)
-        .ToList();
+    // One history for the whole directive: its own entries and its subtasks'.
+    var historyEntries = DTIOneLink.Services.TaskHistory.Build(task,
+        (task.Activities ?? new List<DTIOneLink.Models.TaskActivity>())
+            .Concat(subtasks.SelectMany(s => s.Activities ?? new List<DTIOneLink.Models.TaskActivity>())),
+        task.CreatedAt, creatorLabel);
+
+    // Submissions this viewer can review now, listed in the People section.
+    var waiting = (showPeopleTab ? task.Assignments!.OrderBy(a => a.User?.FullName) : Enumerable.Empty<DTIOneLink.Models.TaskAssignment>())
+        .Select(a => new { Name = a.User?.FullName, Submission = PendingReview(a) })
+        .Where(x => x.Submission != null).ToList();
+    var today = DTIOneLink.Services.TimeZoneHelper.PhilippineToday;
+    var daysLeft = (task.DueDate.Date - today).Days;
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/css/main-task-details.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/notice-dialog.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/task-workspace.css" asp-append-version="true" />
 }
 
-<div class="mtd">
-    @if (TempData["SuccessMessage"] is string mtdSuccess)
-    {
-        <div class="success-banner">
-            <span class="material-symbols-outlined">check_circle</span>
-            <span>@mtdSuccess</span>
-        </div>
-    }
-    @if (TempData["ErrorMessage"] is string mtdError)
-    {
-        <div class="success-banner error-banner" role="alert">
-            <span class="material-symbols-outlined">error</span>
-            <span>@mtdError</span>
-        </div>
-    }
+@* P34 layout: identity, facts and actions in the head; anything waiting for
+   this viewer's review next; then instructions, progress with its subtasks,
+   people and comments. The side column holds reference facts and history. *@
+<div class="mtd tm1 tw">
+    <div class="tw-crumbs">
+        <nav aria-label="Breadcrumb">
+            <ol>
+                <li><a asp-controller="Tasks" asp-action="Index">Task Management</a></li>
+                <li aria-current="page">@taskCode</li>
+            </ol>
+        </nav>
+    </div>
 
-    <nav class="mtd-breadcrumb">
-        <a asp-controller="Tasks" asp-action="Index">← Back to Task Management</a>
-        <span class="mtd-taskcode">@taskCode</span>
-    </nav>
-
-    <!-- Hero: identity, status said as a full sentence, progress, and every
-         admin control that touches the Main Task itself (Reassign, Stop
-         Repeating) — kept here rather than cut, since they're real actions
-         this page already supports, not something the redesign removes. -->
-    <section class="mtd-hero">
-        <div class="mtd-hero-type">
-            <span class="material-symbols-outlined" aria-hidden="true">@typeInfo.Icon</span>@typeInfo.Label
-        </div>
-        <h1 class="mtd-hero-title">@task.TaskName</h1>
-        <div class="mtd-hero-dept">@task.OwningDepartment</div>
-        @if (!string.IsNullOrWhiteSpace(task.Description))
-        {
-            <p class="mtd-hero-desc">@task.Description</p>
-        }
-
-        <div class="mtd-hero-status mtd-hero-status--@displayStatus">
-            <span class="material-symbols-outlined" aria-hidden="true">@StatusSentence(displayStatus).Icon</span>
-            <div class="mtd-hero-status-line">@StatusSentence(displayStatus).Sentence</div>
-        </div>
-
-        <div class="mtd-hero-progress">
-            <span>Progress — @(task.Progress)% @(task.Progress == 0 ? "(not started)" : task.Progress == 100 ? "(complete)" : "done")</span>
-            <div class="mtd-hero-progress-row">
-                <div class="mtd-hero-progress-track"><div class="mtd-hero-progress-fill mtd-hero-progress-fill--@(task.Progress == 100 ? "done" : "")" style="width:@(task.Progress)%;"></div></div>
-                <strong>@task.Progress%</strong>
-            </div>
-        </div>
-
-        @if (myAssignment != null)
-        {
-            @* This page is the Admin-management overview — read-only for the
-               assignment itself. Updating progress and submitting proof only
-               exist on the full task detail page, so when the viewer IS the
-               assignee (e.g. a Responsible Admin working their own Direct
-               Admin Task), send them straight there instead of leaving them
-               stuck looking at their own progress with no way to change it. *@
-            <a asp-controller="Dashboard" asp-action="Details" asp-route-id="@task.Id" class="mtd-hero-cta">
-                <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-                This task is assigned to you — open it to update your progress or submit proof
-            </a>
-        }
-        else if (canOpenFullDetails)
-        {
-            @* Not the assignee, but still able to open the full page (OPD, or
-               another Admin/Supervisor in the same department) — same
-               destination, just without the "assigned to you" framing. *@
-            <a asp-controller="Dashboard" asp-action="Details" asp-route-id="@task.Id" class="mtd-hero-cta">
-                <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-                Open full task details, progress, and discussion
-            </a>
-        }
-
-        <!-- One bordered "meta" block instead of three separately-divided
-             strips — Responsible Admin/Created by, Reassign, and Repeats
-             are all facts about the same thing (who's accountable for this
-             task), so they read as one group, not a stack of accordions. -->
-        <div class="mtd-hero-meta">
-            <div class="mtd-hero-facts">
-                <div>
-                    <span>Due Date</span>
-                    @* Moved out of the status box above: the due date is a
-                       fact about the whole task, not about its current
-                       review/progress state, so it belongs here with the
-                       other task-level facts, not nested under the status
-                       line (per the panelist revision note on this page). *@
-                    <strong class="@(displayStatus == "overdue" ? "mtd-hero-fact--overdue" : "")">@DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)@(displayStatus == "overdue" ? " (overdue)" : "")</strong>
-                </div>
-                <div>
-                    <span>Responsible Admin</span>
-                    <strong>@(task.ResponsibleAdmin?.FullName ?? "Unassigned")</strong>
-                </div>
-                <div>
-                    <span>Created by</span>
-                    <strong>@(task.CreatedBy?.FullName ?? "Unknown")</strong>
-                </div>
-            </div>
-
-            @if (isOpd && task.TaskType != DTIOneLink.Services.TaskTypes.WholeOffice && task.ResponsibleAdminUserId.HasValue)
-            {
-                var responsibleAdmins = (ViewBag.ResponsibleAdmins as List<DTIOneLink.Models.User>) ?? new List<DTIOneLink.Models.User>();
-                // The Responsible Admin must stay within the task's own department
-                // — same rule ValidateResponsibleAdminAsync enforces at creation.
-                var sameDeptAdmins = responsibleAdmins
-                    .Where(a => a.Id != task.ResponsibleAdminUserId && a.Department == task.OwningDepartment)
-                    .ToList();
-                @if (sameDeptAdmins.Any())
+    <header class="tw-head">
+        <div class="tw-head__main">
+            <div class="tw-type"><span class="material-symbols-outlined" aria-hidden="true">@typeInfo.Icon</span>@typeInfo.Label</div>
+            <h2 class="tw-title @(task.TaskName.Length > 90 ? "tw-title--long" : "")">@task.TaskName</h2>
+            <ul class="tw-meta" aria-label="Task summary">
+                <li><span class="tw-code">@taskCode</span></li>
+                <li><span class="tw-badge @displayStatus">@displayLabel</span></li>
+                <li><span class="tw-badge priority-@(task.Priority.ToLowerInvariant())">@System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(task.Priority) Priority</span></li>
+                <li class="@(displayStatus == "overdue" ? "is-late" : "")">
+                    Due <strong>@DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)</strong>
+                    @if (displayStatus == "overdue")
+                    {
+                        <text> · overdue</text>
+                    }
+                    else if (displayStatus != "completed" && daysLeft >= 0)
+                    {
+                        <text> · @(daysLeft == 0 ? "today" : $"{daysLeft} day{(daysLeft == 1 ? "" : "s")} left")</text>
+                    }
+                </li>
+                @if (!string.IsNullOrWhiteSpace(task.OwningDepartment))
                 {
-                    <form asp-controller="Tasks" asp-action="ReassignResponsibleAdmin" asp-route-id="@task.Id" method="post"
-                          class="mtd-hero-reassign" id="mtdReassignForm" data-task-name="@task.TaskName">
+                    <li>@task.OwningDepartment</li>
+                }
+            </ul>
+        </div>
+        @if (hasActions)
+        {
+            <div class="tw-head__actions">
+                @if (myAssignment != null)
+                {
+                    @* This page is the management overview. Progress and proof are on
+                       the task details page, so an assignee goes there. *@
+                    <a asp-controller="Dashboard" asp-action="Details" asp-route-id="@task.Id" class="tw-btn @(waiting.Any() ? "" : "tw-btn--primary")">
+                        <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>Open my part: progress and proof
+                    </a>
+                }
+                else if (canOpenFullDetails)
+                {
+                    <a asp-controller="Dashboard" asp-action="Details" asp-route-id="@task.Id" class="tw-btn">Open full task details</a>
+                }
+                @* The OPD can always edit its own task. An Admin gets Edit only to
+                   assign people to a department task with no subtasks yet; in every
+                   other case TasksController.Edit sends them back here. *@
+                @if (showEdit)
+                {
+                    <a asp-controller="Tasks" asp-action="Edit" asp-route-id="@task.Id" class="tw-btn @(myAssignment == null && !waiting.Any() ? "tw-btn--primary" : "")">
+                        <span class="material-symbols-outlined" aria-hidden="true">edit</span>@(isOpd ? "Edit task" : "Assign people")
+                    </a>
+                }
+                @if (isOpd && !hasStarted)
+                {
+                    <form asp-controller="Tasks" asp-action="Delete" asp-route-id="@task.Id" method="post" id="mtdDeleteForm" data-has-subtasks="@Json.Serialize(subtasks.Any())">
                         @Html.AntiForgeryToken()
-                        <select name="newResponsibleAdminUserId" class="mtd-hero-select" id="mtdReassignSelect" required>
-                            <option value="">Reassign to…</option>
-                            @foreach (var admin in sameDeptAdmins)
-                            {
-                                <option value="@admin.Id">@admin.FullName</option>
-                            }
-                        </select>
-                        <button type="submit" class="mtd-hero-reassign-btn">Reassign</button>
+                        <button type="submit" class="tw-btn tw-btn--danger">
+                            <span class="material-symbols-outlined" aria-hidden="true">delete</span>Delete task
+                        </button>
                     </form>
+                }
+                else if (isOpd)
+                {
+                    <p class="tw-reason"><span class="material-symbols-outlined" aria-hidden="true">lock</span>Delete is off: work has started on this task@(subtasks.Any() ? " or a subtask" : "").</p>
+                }
+            </div>
+        }
+    </header>
+
+    @if (waiting.Any())
+    {
+        <section class="tw-next tw-next--review" aria-labelledby="mtdReviewTitle">
+            <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
+            <div>
+                <h3 id="mtdReviewTitle">@(waiting.Count == 1 ? "1 submission is waiting for your review" : $"{waiting.Count} submissions are waiting for your review")</h3>
+                <p>Each one has its own Review button in the list below.</p>
+            </div>
+            <div class="tw-next__cta">
+                <a asp-controller="Tasks" asp-action="Review" asp-route-id="@waiting[0].Submission!.Id" class="tw-btn tw-btn--primary">Review @(waiting.Count == 1 ? "submission" : "the first")</a>
+            </div>
+        </section>
+    }
+
+    <div class="tw-grid">
+        <div class="tw-main">
+            <section class="tw-panel" aria-labelledby="mtdInstructions">
+                <div class="tw-panel__head"><h3 id="mtdInstructions">Instructions</h3></div>
+                @if (string.IsNullOrWhiteSpace(task.Description))
+                {
+                    <p class="tw-muted">No description provided.</p>
                 }
                 else
                 {
-                    <div class="mtd-hero-reassign-empty">
-                        <span class="material-symbols-outlined" aria-hidden="true">info</span>
-                        No other Admin in @task.OwningDepartment to reassign this to.
-                    </div>
+                    <p class="tw-prose">@task.Description</p>
                 }
+            </section>
+
+            <section class="tw-panel tm1-progress-card" aria-labelledby="mtdProgressTitle">
+                <div class="tw-panel__head">
+                    <h3 id="mtdProgressTitle">@(isWholeOffice ? "Office-wide completion" : subtasks.Any() ? "Task overall" : "Progress")</h3>
+                    <span>@StatusSentence(displayStatus).Sentence</span>
+                </div>
+                <div class="tw-progress__row"><span class="tw-progress__value">@task.Progress%</span></div>
+                <div class="tw-bar @(task.Progress == 100 ? "tw-bar--done" : "")" role="progressbar" aria-valuenow="@task.Progress" aria-valuemin="0" aria-valuemax="100" aria-label="Task progress"><div style="width:@(task.Progress)%;"></div></div>
+                <p class="tw-hint">
+                    @if (isWholeOffice)
+                    {
+                        <text>The average of all @assigneeCount people's own progress. Whole Office tasks are averaged, not added up.</text>
+                    }
+                    else if (subtasks.Any())
+                    {
+                        <text>Each subtask adds its own progress, counted at that subtask's percentage. The task reaches For Review once every subtask is submitted or completed, and Completed once all are completed.</text>
+                    }
+                    else if (showSubtasksTab && !showPeopleTab)
+                    {
+                        <text>Progress and status will come from this task's subtasks or the people assigned to it.</text>
+                    }
+                    else
+                    {
+                        <text>@(assigneeCount > 1 ? "Each person's progress adds to the total, up to 100%. " : "")The task reaches For Review once every person has submitted proof, and Completed once every submission is approved.</text>
+                    }
+                </p>
+
+                @* Subtasks only exist on a Department Directive. *@
+                @if (showSubtasksTab)
+                {
+                    <div class="tw-subhead">
+                        <h4>Subtasks</h4>
+                        <span>@subtasks.Count@(subtasks.Any() ? ", earliest due first" : "")</span>
+                    </div>
+                    if (!subtasks.Any())
+                    {
+                        <p class="tw-muted">No subtasks yet.@(!isOpd && !isAssignedByOpd ? " Use Assign people above to assign this directive directly." : "")</p>
+                    }
+                    else
+                    {
+                        <ul class="tw-rows">
+                            @foreach (var sub in subtasks)
+                            {
+                                var subDisplayStatus = DTIOneLink.Services.TaskWorkflow.DisplayStatus(sub.Status, sub.DueDate);
+                                var names = sub.Assignments != null && sub.Assignments.Any()
+                                    ? string.Join(", ", sub.Assignments.Select(a => (a.User?.FullName ?? "Unknown")
+                                        + (a.ReassignedFrom != null ? $" (took over from {a.ReassignedFrom.FullName})" : "")))
+                                    : null;
+                                <li class="tw-row">
+                                    <div>
+                                        <h4>@sub.TaskName</h4>
+                                        <p class="tw-row__facts">
+                                            <span class="@(names == null ? "is-unassigned" : "")">@(names ?? "Not yet assigned to anyone")</span>
+                                            <span class="@(subDisplayStatus == "overdue" ? "is-late" : "")">Due @DTIOneLink.Helpers.DisplayHelpers.FormalDate(sub.DueDate)</span>
+                                            <span>Worth @sub.Weight%</span>
+                                        </p>
+                                    </div>
+                                    <div class="tw-row__state">
+                                        <div>
+                                            <span class="tw-badge @subDisplayStatus">@DTIOneLink.Services.TaskWorkflow.DisplayLabel(sub.Status, sub.DueDate)</span>
+                                            <strong>@sub.Progress%</strong>
+                                        </div>
+                                        <div class="tw-bar tw-bar--thin @(sub.Progress == 100 ? "tw-bar--done" : "")" aria-hidden="true"><div style="width:@(sub.Progress)%;"></div></div>
+                                    </div>
+                                    <a asp-controller="Tasks" asp-action="Edit" asp-route-id="@sub.Id" class="tw-btn tw-btn--small mtd-card-link">
+                                        @(names == null ? "Assign" : "Edit")<span class="visually-hidden"> subtask: @sub.TaskName</span>
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    @* Only the OPD adds subtasks; an Admin assigns the ones there. *@
+                    if (isOpd)
+                    {
+                        var allocatedWeight = subtasks.Sum(s => s.Weight);
+                        var remainingWeight = Math.Max(0, 100 - allocatedWeight);
+                        <details class="tw-add">
+                            <summary class="tw-btn tw-btn--small"><span class="material-symbols-outlined" aria-hidden="true">edit_note</span>Add a subtask</summary>
+                            <form asp-controller="Tasks" asp-action="AddSubtask" asp-route-id="@task.Id" method="post" class="mtd-add-subtask">
+                                @Html.AntiForgeryToken()
+                                <div class="tw-fields">
+                                    <div class="tw-field tw-field--full">
+                                        <label for="mtdNewSubtask" class="tw-label">New subtask name</label>
+                                        <input type="text" id="mtdNewSubtask" name="subtaskName" class="tw-input" data-capitalize="title" placeholder="e.g. Submit consolidated report" maxlength="200" required>
+                                    </div>
+                                    <div class="tw-field tw-field--full">
+                                        <label for="mtdNewSubtaskWeight" class="tw-label">% of main task progress</label>
+                                        <input type="number" id="mtdNewSubtaskWeight" name="weight" class="tw-input" style="max-width:120px;" min="1" max="100" step="1" value="@Math.Max(1, remainingWeight)" aria-describedby="mtdWeightHint">
+                                        <p class="tw-hint" id="mtdWeightHint">This subtask's direct share of the overall progress. Existing subtasks total @allocatedWeight%, so this one can be at most @remainingWeight%.</p>
+                                    </div>
+                                    <label class="tw-field tw-field--full"><input type="checkbox" name="requiresReview" value="true" checked /> Requires review before completion</label>
+                                    <div class="tw-field tw-field--full">
+                                        <button type="submit" class="tw-btn">Add a new subtask</button>
+                                    </div>
+                                </div>
+                            </form>
+                        </details>
+                    }
+                }
+            </section>
+
+            @if (showPeopleTab && isWholeOffice)
+            {
+                var submitted = task.Assignments!.Count(a =>
+                    DTIOneLink.Services.TaskWorkflow.Normalize(a.Status) is DTIOneLink.Services.TaskWorkflow.ForReview or DTIOneLink.Services.TaskWorkflow.Completed);
+                <section class="tw-panel mtd-section" aria-labelledby="mtdPeople">
+                    <div class="tw-panel__head">
+                        <h3 id="mtdPeople">Per-Employee Submissions</h3>
+                        <span>@assigneeCount total — @submitted submitted, @(assigneeCount - submitted) pending</span>
+                    </div>
+                    <div class="tw-table-wrap">
+                        <table class="tw-table tm1-table">
+                            <thead><tr><th scope="col">Employee</th><th scope="col">Division</th><th scope="col">Progress</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                            <tbody>
+                                @foreach (var a in task.Assignments!.OrderBy(x => x.User?.FullName))
+                                {
+                                    var rowStatus = DTIOneLink.Services.TaskWorkflow.DisplayStatus(a.Status, task.DueDate);
+                                    var pending = PendingReview(a);
+                                    <tr>
+                                        <td data-label="Employee">@(a.User?.FullName ?? "Unknown")@(a.ReassignedFrom != null ? $" (took over from {a.ReassignedFrom.FullName})" : "")</td>
+                                        <td data-label="Division">@(a.User?.Department ?? "—")</td>
+                                        <td data-label="Progress" class="tw-num">@a.Progress%</td>
+                                        <td data-label="Status"><span class="tw-badge @rowStatus">@DTIOneLink.Services.TaskWorkflow.DisplayLabel(a.Status, task.DueDate)</span></td>
+                                        <td>@if (pending != null)
+                                        {
+                                            <a asp-controller="Tasks" asp-action="Review" asp-route-id="@pending.Id" class="tw-btn tw-btn--small tm1-row-btn">Review<span class="visually-hidden"> @(a.User?.FullName)'s submission</span></a>
+                                        }</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            }
+            else if (showPeopleTab)
+            {
+                <section class="tw-panel mtd-section" aria-labelledby="mtdPeople">
+                    <div class="tw-panel__head">
+                        <h3 id="mtdPeople">Assigned Employees</h3>
+                        <span>@task.Assignments!.Count assigned</span>
+                    </div>
+                    <ul class="tw-rows">
+                        @foreach (var a in task.Assignments.OrderByDescending(x => x.IsPrimaryAssignee).ThenBy(x => x.User?.FullName))
+                        {
+                            var aDisplayStatus = DTIOneLink.Services.TaskWorkflow.DisplayStatus(a.Status, task.DueDate);
+                            var pending = PendingReview(a);
+                            <li class="tw-row mtd-card">
+                                <div>
+                                    <h4>@(a.User?.FullName ?? "Unknown")@(a.IsPrimaryAssignee ? " (Primary)" : "")</h4>
+                                    <p class="tw-row__facts">
+                                        <span>Assigned by @(a.AssignedBy?.FullName ?? "Unknown")</span>
+                                        @if (a.ReassignedFrom != null)
+                                        {
+                                            <span>Took over from @a.ReassignedFrom.FullName</span>
+                                        }
+                                    </p>
+                                </div>
+                                <div class="tw-row__state">
+                                    <div>
+                                        <span class="tw-badge @aDisplayStatus">@DTIOneLink.Services.TaskWorkflow.DisplayLabel(a.Status, task.DueDate)</span>
+                                        <strong>@a.Progress%</strong>
+                                    </div>
+                                    <div class="tw-bar tw-bar--thin @(a.Progress == 100 ? "tw-bar--done" : "")" aria-hidden="true"><div style="width:@(a.Progress)%;"></div></div>
+                                </div>
+                                @if (pending != null)
+                                {
+                                    <a asp-controller="Tasks" asp-action="Review" asp-route-id="@pending.Id" class="tw-btn tw-btn--small mtd-card-link">Review<span class="visually-hidden"> @(a.User?.FullName)'s submission</span></a>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </section>
             }
 
-            @if (task.Recurrence != null)
-            {
-                <div class="mtd-hero-repeats">
-                    <span class="material-symbols-outlined" aria-hidden="true">autorenew</span>
-                    <span>Repeats @DTIOneLink.Services.TaskRecurrence.Label(task.Recurrence)</span>
-                    @if (isOpd)
+            <partial name="_TaskComments" model='new DTIOneLink.Models.TaskCommentsPanel(task.Id, comments, "main", TempData["CommentDraft"] as string)' />
+        </div>
+
+        <aside class="tw-aside" aria-label="Task information and history">
+            <section class="tw-panel" aria-labelledby="mtdFacts">
+                <div class="tw-panel__head"><h3 id="mtdFacts">Task information</h3></div>
+                <dl class="tw-facts">
+                    <div><dt>Responsible Admin</dt><dd>@(task.ResponsibleAdmin?.FullName ?? "Unassigned")</dd></div>
+                    <div><dt>Created by</dt><dd>@(task.CreatedBy?.FullName ?? "Unknown")</dd></div>
+                    <div><dt>Created</dt><dd>@DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(task.CreatedAt).ToString("MMM d, yyyy")</dd></div>
+                    @if (task.Recurrence != null)
                     {
-                        <form asp-controller="Tasks" asp-action="StopRepeating" asp-route-id="@task.Id" method="post" id="mtdStopRepeatForm">
+                        <div><dt>Repeats</dt><dd>@DTIOneLink.Services.TaskRecurrence.Label(task.Recurrence)</dd></div>
+                    }
+                </dl>
+                @if (task.Recurrence != null && isOpd)
+                {
+                    <form asp-controller="Tasks" asp-action="StopRepeating" asp-route-id="@task.Id" method="post" id="mtdStopRepeatForm" class="tw-inline-form">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="tw-btn tw-btn--small">Stop repeating</button>
+                    </form>
+                }
+
+                @if (isOpd && task.TaskType != DTIOneLink.Services.TaskTypes.WholeOffice && task.ResponsibleAdminUserId.HasValue)
+                {
+                    var responsibleAdmins = (ViewBag.ResponsibleAdmins as List<DTIOneLink.Models.User>) ?? new List<DTIOneLink.Models.User>();
+                    // The Responsible Admin stays within the task's own division,
+                    // the rule enforced at creation.
+                    var sameDeptAdmins = responsibleAdmins
+                        .Where(a => a.Id != task.ResponsibleAdminUserId && a.Department == task.OwningDepartment)
+                        .ToList();
+                    if (sameDeptAdmins.Any())
+                    {
+                        <form asp-controller="Tasks" asp-action="ReassignResponsibleAdmin" asp-route-id="@task.Id" method="post"
+                              class="tw-inline-form" id="mtdReassignForm" data-task-name="@task.TaskName">
                             @Html.AntiForgeryToken()
-                            <button type="submit" class="mtd-hero-stop-repeat">Stop repeating</button>
+                            <select name="newResponsibleAdminUserId" class="tw-input" id="mtdReassignSelect" aria-label="Reassign responsible Admin" required>
+                                <option value="">Reassign to…</option>
+                                @foreach (var admin in sameDeptAdmins)
+                                {
+                                    <option value="@admin.Id">@admin.FullName</option>
+                                }
+                            </select>
+                            <button type="submit" class="tw-btn tw-btn--small">Reassign</button>
                         </form>
                     }
-                </div>
-            }
-        </div>
-    </section>
+                    else
+                    {
+                        <p class="tw-hint">No other Admin in @task.OwningDepartment to reassign this to.</p>
+                    }
+                }
+            </section>
 
-    <!-- Primary actions -->
-    <div class="mtd-actions">
-        @* SuperAdmin can always edit a Main Task's own fields (TaskName/
-           DueDate/Priority/Description) regardless of type or subtask
-           count — they created it. An Admin/Supervisor only gets this
-           button when assigning people to a department task with no
-           subtasks; in every other case for them, TasksController.Edit
-           sends them straight back here, so the button isn't shown. *@
-        @if (isOpd || (!isAssignedByOpd && !subtasks.Any()))
-        {
-            <a asp-controller="Tasks" asp-action="Edit" asp-route-id="@task.Id" class="mtd-btn mtd-btn-outline">
-                <span class="material-symbols-outlined" aria-hidden="true">edit</span>
-                Edit this task
-            </a>
-        }
-        @if (isOpd)
-        {
-            @if (hasStarted)
-            {
-                <div class="mtd-delete-disabled">
-                    <span class="material-symbols-outlined" aria-hidden="true">lock</span>
-                    Deleting is turned off — work has already started on this task@(subtasks.Any() ? " or one of its subtasks" : "").
-                </div>
-            }
-            else
-            {
-                <form asp-controller="Tasks" asp-action="Delete" asp-route-id="@task.Id" method="post"
-                      id="mtdDeleteForm" data-has-subtasks="@Json.Serialize(subtasks.Any())">
-                    @Html.AntiForgeryToken()
-                    <button type="submit" class="mtd-btn mtd-btn-danger">
-                        <span class="material-symbols-outlined" aria-hidden="true">delete</span>
-                        Delete this task
-                    </button>
-                </form>
-            }
-        }
+            <section class="tw-panel" aria-labelledby="mtdHistory">
+                <div class="tw-panel__head"><h3 id="mtdHistory">Activity History</h3><span>@historyEntries.Count</span></div>
+                <partial name="_TaskHistory" model="historyEntries" />
+            </section>
+        </aside>
     </div>
-
-    <p class="mtd-note">
-        This task's overall status and progress come from the subtasks below —
-        it only reaches For Review once every subtask has been submitted for
-        review or completed, and only becomes Completed once every subtask is
-        individually completed.
-    </p>
-
-    @if (showTabBar)
-    {
-        <div class="mtd-tab-bar" role="tablist">
-            @if (showSubtasksTab)
-            {
-                <button type="button" class="mtd-tab@(defaultTab == "subtasks" ? " active" : "")" role="tab"
-                        aria-selected="@(defaultTab == "subtasks" ? "true" : "false")" data-mtd-tab-btn="subtasks">
-                    Subtasks <span class="mtd-tab-badge">@subtasks.Count</span>
-                </button>
-            }
-            @if (showPeopleTab)
-            {
-                <button type="button" class="mtd-tab@(defaultTab == "people" ? " active" : "")" role="tab"
-                        aria-selected="@(defaultTab == "people" ? "true" : "false")" data-mtd-tab-btn="people">
-                    People <span class="mtd-tab-badge">@task.Assignments!.Count</span>
-                </button>
-            }
-            @if (showDiscussionHistoryTabs)
-            {
-                <button type="button" class="mtd-tab@(defaultTab == "discussion" ? " active" : "")" role="tab"
-                        aria-selected="@(defaultTab == "discussion" ? "true" : "false")" data-mtd-tab-btn="discussion">
-                    Discussion <span class="mtd-tab-badge">@comments.Count</span>
-                </button>
-                <button type="button" class="mtd-tab" role="tab" aria-selected="false" data-mtd-tab-btn="history">
-                    History <span class="mtd-tab-badge">@activityEntries.Count</span>
-                </button>
-            }
-        </div>
-    }
-
-    @if (showPeopleTab)
-    {
-        <div class="mtd-tab-panel" data-mtd-tab-panel="people" hidden="@(defaultTab == "people" ? null : "hidden")">
-        <h2 class="mtd-section-title">Assigned Employees (@task.Assignments!.Count)</h2>
-        <div class="mtd-stack">
-            @foreach (var a in task.Assignments.OrderByDescending(x => x.IsPrimaryAssignee).ThenBy(x => x.User?.FullName))
-            {
-                var aDisplayStatus = DTIOneLink.Services.TaskWorkflow.DisplayStatus(a.Status, task.DueDate);
-                // Same split as TasksController.CanReviewSubmission: the OPD
-                // reviews Direct Admin / Whole Office work, the department's
-                // Admin reviews a Department Directive's direct assignees
-                // (including a resubmission after Returned for Correction).
-                var pending = isOpd == isAssignedByOpd
-                              && DTIOneLink.Services.TaskWorkflow.Normalize(a.Status) == DTIOneLink.Services.TaskWorkflow.ForReview
-                    ? task.Submissions.Where(s => s.TaskAssignmentId == a.Id && s.Decision == null)
-                                      .OrderByDescending(s => s.SubmittedAt).FirstOrDefault()
-                    : null;
-                <div class="mtd-card">
-                    <div class="mtd-card-title">
-                        @(a.User?.FullName ?? "Unknown")@(a.IsPrimaryAssignee ? " (Primary)" : "")
-                    </div>
-                    @if (a.ReassignedFrom != null)
-                    {
-                        <div class="mtd-card-sub">Took over from @a.ReassignedFrom.FullName</div>
-                    }
-                    <div class="mtd-card-status">
-                        <span class="material-symbols-outlined" aria-hidden="true">@StatusSentence(aDisplayStatus).Icon</span>
-                        <span>@StatusSentence(aDisplayStatus).Sentence</span>
-                    </div>
-                    <div class="mtd-card-progress-row">
-                        <div class="mtd-card-progress-track"><div class="mtd-card-progress-fill" style="width:@(a.Progress)%;"></div></div>
-                        <strong>@a.Progress%</strong>
-                    </div>
-                    <div class="mtd-card-sub">Assigned by @(a.AssignedBy?.FullName ?? "Unknown")</div>
-                    @if (pending != null)
-                    {
-                        <a asp-controller="Tasks" asp-action="Review" asp-route-id="@pending.Id" class="mtd-card-link">
-                            <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
-                            Review submission
-                        </a>
-                    }
-                </div>
-            }
-        </div>
-        </div>
-    }
-
-    @* Subtasks only exist on a Department Directive — suppressing this
-       whole section for the other two task types (rather than showing it
-       permanently empty) is the one behavior change from the original page. *@
-    @if (showSubtasksTab)
-    {
-        <div class="mtd-tab-panel" data-mtd-tab-panel="subtasks" hidden="@(defaultTab == "subtasks" ? null : "hidden")">
-        <h2 class="mtd-section-title">Subtasks (@subtasks.Count)@(subtasks.Any() ? " — in order of due date" : "")</h2>
-
-        @if (!subtasks.Any())
-        {
-            <div class="mtd-empty">
-                <span class="material-symbols-outlined" aria-hidden="true">assignment</span>
-                <p>No subtasks yet</p>
-                @if (!isOpd && !isAssignedByOpd)
-                {
-                    <p class="mtd-empty-sub">Click Edit above to assign employees to this directive directly.</p>
-                }
-            </div>
-        }
-        else
-        {
-            <div class="mtd-timeline">
-                @foreach (var sub in subtasks)
-                {
-                    var subDisplayStatus = DTIOneLink.Services.TaskWorkflow.DisplayStatus(sub.Status, sub.DueDate);
-                    var assigneeNames = sub.Assignments != null && sub.Assignments.Any()
-                        ? string.Join(", ", sub.Assignments.Select(a => (a.User?.FullName ?? "Unknown")
-                            + (a.ReassignedFrom != null ? $" (took over from {a.ReassignedFrom.FullName})" : "")))
-                        : null;
-                    <div class="mtd-timeline-item mtd-timeline-item--@subDisplayStatus">
-                        <div class="mtd-timeline-dot" aria-hidden="true"></div>
-                        <div class="mtd-timeline-card">
-                            <div class="mtd-timeline-due">Due @DTIOneLink.Helpers.DisplayHelpers.FormalDate(sub.DueDate)</div>
-                            <div class="mtd-timeline-title">@sub.TaskName</div>
-                            <div class="mtd-card-status">
-                                <span class="material-symbols-outlined" aria-hidden="true">@StatusSentence(subDisplayStatus).Icon</span>
-                                <span>@StatusSentence(subDisplayStatus).Sentence</span>
-                            </div>
-                            <div class="mtd-card-progress-row">
-                                <div class="mtd-card-progress-track"><div class="mtd-card-progress-fill mtd-card-progress-fill--@(sub.Progress == 100 ? "done" : "")" style="width:@(sub.Progress)%;"></div></div>
-                                <strong>@sub.Progress%</strong>
-                            </div>
-                            <div class="mtd-card-sub">
-                                <span class="material-symbols-outlined" aria-hidden="true">@(assigneeNames == null ? "person_off" : "group")</span>
-                                @(assigneeNames ?? "Not yet assigned to anyone")
-                            </div>
-                            <a asp-controller="Tasks" asp-action="Edit" asp-route-id="@sub.Id" class="mtd-card-link">
-                                <span class="material-symbols-outlined" aria-hidden="true">edit</span>
-                                Edit this subtask
-                            </a>
-                        </div>
-                    </div>
-                }
-            </div>
-        }
-
-        @* Only the OPD (SuperAdmin) creates tasks or adds subtasks — an
-           Admin/Supervisor only assigns the subtasks already there. *@
-        @if (isOpd)
-        {
-            var allocatedWeight = subtasks.Sum(s => s.Weight);
-            var remainingWeight = Math.Max(0, 100 - allocatedWeight);
-            <form asp-controller="Tasks" asp-action="AddSubtask" asp-route-id="@task.Id" method="post" class="mtd-add-subtask">
-                @Html.AntiForgeryToken()
-                <label for="mtdNewSubtask" class="mtd-add-subtask-label">New subtask name</label>
-                <input type="text" id="mtdNewSubtask" name="subtaskName" data-capitalize="title" placeholder="e.g. Submit consolidated report" maxlength="200" required>
-                <label for="mtdNewSubtaskWeight" class="mtd-add-subtask-label">
-                    % of main task progress
-                    <span class="mtd-add-subtask-hint">
-                        This subtask's direct share of the directive's overall progress — e.g. 5% moves the
-                        whole directive 5 points once it's done. Existing subtasks already total
-                        @allocatedWeight%, so this one can be at most @remainingWeight%.
-                    </span>
-                </label>
-                <div class="mtd-weight-input-group">
-                    <input type="number" id="mtdNewSubtaskWeight" name="weight" min="1" max="100" step="1"
-                           value="@Math.Max(1, remainingWeight)">
-                    <span>%</span>
-                </div>
-                <label class="mtd-add-subtask-label" style="display:flex; align-items:center; gap:6px; font-weight:normal;">
-                    <input type="checkbox" name="requiresReview" value="true" checked />
-                    Requires review before completion
-                </label>
-                <button type="submit" class="mtd-btn mtd-btn-primary">
-                    <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
-                    Add a new subtask
-                </button>
-            </form>
-        }
-        </div>
-    }
-
-    @* Whenever canOpenFullDetails is true, the hero's CTA above already sends
-       the viewer to Dashboard/Details — which has this exact same Activity
-       History and comment thread (plus progress/proof controls this
-       read-only page doesn't). Showing a second copy of it here is pure
-       duplication, whether the viewer is the assignee or just another
-       Admin/SuperAdmin who can already open that same page. Only a
-       Department Directive with subtasks (no single Main Task assignment to
-       open) has no other place to see or post it, so it stays here for that
-       case. *@
-    @if (showDiscussionHistoryTabs)
-    {
-        <div class="mtd-tab-panel" data-mtd-tab-panel="discussion" hidden="@(defaultTab == "discussion" ? null : "hidden")">
-        <h2 class="mtd-section-title">
-            Comments
-            <span class="mtd-comments-count">(@comments.Count)</span>
-        </h2>
-
-        @if (comments.Any())
-        {
-            <ul class="mtd-comment-list">
-                @foreach (var comment in comments)
-                {
-                    var commentTime = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(comment.CreatedAt);
-                    <li class="mtd-comment">
-                        <div class="mtd-comment-avatar" aria-hidden="true">@GetInitials(comment.Author?.FullName)</div>
-                        <div class="mtd-comment-body">
-                            <div class="mtd-comment-header">
-                                <span class="mtd-comment-author">@(comment.Author?.FullName ?? "Unknown")</span>
-                                <span class="mtd-comment-date">@commentTime.ToString("MMM d, yyyy, h:mm tt")</span>
-                            </div>
-                            <p class="mtd-comment-text">@comment.Text</p>
-                        </div>
-                    </li>
-                }
-            </ul>
-        }
-        else
-        {
-            <div class="mtd-empty">
-                <span class="material-symbols-outlined" aria-hidden="true">chat</span>
-                <p>No comments yet</p>
-            </div>
-        }
-
-        <form asp-controller="Employee" asp-action="AddComment" method="post" class="mtd-comment-form">
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="taskId" value="@task.Id" />
-            <div class="mtd-comment-avatar" aria-hidden="true">@currentUserInitials</div>
-            <div class="mtd-comment-form-body">
-                <textarea name="text" class="mtd-comment-input" placeholder="Write a comment..." rows="2" required></textarea>
-                <button type="submit" class="mtd-btn mtd-btn-primary">
-                    <span class="material-symbols-outlined" aria-hidden="true">send</span>
-                    Comment
-                </button>
-            </div>
-        </form>
-        </div>
-
-        <div class="mtd-tab-panel" data-mtd-tab-panel="history" hidden>
-        <h2 class="mtd-section-title">Activity History</h2>
-        <ul class="mtd-activity-list">
-            @foreach (var entry in activityEntries)
-            {
-                <li class="mtd-activity-item">
-                    <span class="mtd-activity-dot mtd-activity-dot--@entry.Dot" aria-hidden="true"></span>
-                    <div class="mtd-activity-content">
-                        <div class="mtd-activity-header">
-                            <span class="mtd-activity-user">@entry.User</span>
-                            <span class="mtd-activity-date">@entry.When.ToString("MMM d, h:mm tt")</span>
-                        </div>
-                        <p class="mtd-activity-details">@entry.Details</p>
-                        @if (entry.Download != null)
-                        {
-                            <a asp-controller="Employee" asp-action="DownloadProof" asp-route-submissionId="@entry.Download.Id" class="mtd-activity-download">
-                                @entry.Download.ProofFileName
-                            </a>
-                        }
-                    </div>
-                </li>
-            }
-        </ul>
-        </div>
-    }
 </div>
 
 <partial name="_NoticeDialog" />
@@ -569,21 +446,8 @@
 @section Scripts {
     <script src="~/js/notice-dialog.js" asp-append-version="true"></script>
     <script src="~/js/main-task-details.js" asp-append-version="true"></script>
-    <script>
-        // Same tab pattern as Tasks/Edit.cshtml — only rendered when more
-        // than one tab actually applies, so this is a no-op otherwise.
-        document.querySelectorAll('[data-mtd-tab-btn]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var target = btn.getAttribute('data-mtd-tab-btn');
-                document.querySelectorAll('[data-mtd-tab-btn]').forEach(function (b) {
-                    var active = b === btn;
-                    b.classList.toggle('active', active);
-                    b.setAttribute('aria-selected', active ? 'true' : 'false');
-                });
-                document.querySelectorAll('[data-mtd-tab-panel]').forEach(function (panel) {
-                    panel.hidden = panel.getAttribute('data-mtd-tab-panel') !== target;
-                });
-            });
-        });
-    </script>
+    <script src="~/js/task-workspace.js" asp-append-version="true"></script>
+    @* P9.7A: the tab-switching script that lived here was removed along with
+       the tab bar — every applicable section now renders flat and visible,
+       so there is nothing left to toggle. *@
 }

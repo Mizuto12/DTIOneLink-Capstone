@@ -1,382 +1,316 @@
 (function () {
-  const PAGE_SIZE = 6; // six rows per page, used only when one specific category is selected
+  const root = document.getElementById('reports-root');
+  const isEmployee = root.dataset.role === 'Employee';
 
-  // Category -> { icon, density }. "grid" categories are the ones someone
-  // scans for "what needs me" (two-up cards, badge up front); "stack"
-  // categories are look-up-only — nobody scans Completed or History for
-  // urgency — so they stay a single plain row. Shown in this order when
-  // "All Categories" is selected.
-  const GROUPS = [
-    { category: 'Active Tasks',     icon: 'pending',      density: 'grid' },
-    { category: 'Retained',         icon: 'folder',        density: 'grid' },
-    { category: 'Completed Tasks',  icon: 'task_alt',      density: 'stack' },
-    { category: 'Task History',     icon: 'history',       density: 'stack' },
-    { category: 'Archived',         icon: 'inventory_2',   density: 'stack' },
-    { category: 'Disposed',         icon: 'delete',        density: 'stack' }
+  // How each category is shown. "cards" is the prototype's Active Tasks
+  // layout; every other category is a table. Preview = how many a section
+  // shows under "All Categories"; page = how many per page on its own.
+  const HISTORY = {
+    category: 'Task History', title: isEmployee ? 'My Activity' : 'Task History',
+    columns: ['Activity', 'When'], preview: 5, page: 10
+  };
+  const ACTIVE = { category: 'Active Tasks', cards: true, preview: 4, page: 8 };
+  const table = (category, first, detail) => ({ category, columns: [first, detail, 'Last activity'], preview: 5, page: 10 });
+  const SECTIONS = [
+    // The Employee prototype leads with the person's own activity.
+    ...(isEmployee ? [HISTORY, ACTIVE] : [ACTIVE, HISTORY]),
+    table('Completed Tasks', 'Task', 'Status'),
+    table('Retained', 'Record', 'Retention'),
+    table('Archived', 'Record', 'Retention'),
+    table('Disposed', 'Record', 'Retention')
   ];
-  const GROUP_CAP = 4; // items shown per group before "Show N more"
 
-  // ---------- Data layer ----------
-  // Starts empty. Each report: { id, title, owner, tag, badge, icon, tone, time, category }
-  // "category" must match one of the filter option values in the dropdown.
-  let reports = [];
+  const BADGES = {
+    'Overdue': 'rpp1-badge--danger', 'Retention ended': 'rpp1-badge--danger',
+    'At risk': 'rpp1-badge--warning', 'Disposal due soon': 'rpp1-badge--warning',
+    'Completed': 'rpp1-badge--done'
+  };
 
-  let currentPage = 1;
-  let currentFilter = 'All Categories';
-  let searchTerm = '';
-
-  const reportListEl = document.getElementById('report-list');
-  const paginationStatusEl = document.getElementById('pagination-status');
-  const paginationControlsEl = document.getElementById('pagination-controls');
-  const currentFilterLabel = document.getElementById('currentFilter');
-  const filterBtn = document.getElementById('filterBtn');
-  const filterDropdown = document.getElementById('filterDropdown');
-  const searchInput = document.getElementById('report-search');
+  const $ = id => document.getElementById(id);
+  const listEl = $('report-list');
+  const statusEl = $('pagination-status');
+  const pagerEl = $('pagination-controls');
+  const searchInput = $('report-search');
+  const categorySelect = $('category-select');
+  const periodSelect = $('period-select');
+  const periodMonths = $('period-months');
+  const periodCustom = $('period-custom');
+  const periodFrom = $('period-from');
+  const periodTo = $('period-to');
+  const periodSummary = $('period-summary');
+  const periodReset = $('period-reset');
+  const clearBtn = $('filters-clear');
+  const historyNote = $('history-note');
 
   // The page starts with placeholder rows; they stay until the data arrives,
   // so slow wifi never shows "No reports yet" for reports still loading.
-  const skeletonHtml = reportListEl.innerHTML;
+  const skeletonHtml = listEl.innerHTML;
+
+  let reports = [];
+  let summary = null;
   let loaded = false;
+  let currentPage = 1;
+  // The period the lists were loaded with. Export uses this, never dates
+  // typed into the custom range but not applied.
+  let appliedPeriod = null;
+  let appliedChoice = 'all';
+  let requestNo = 0;
+
+  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const slug = text => text.toLowerCase().replace(/\s+/g, '-');
+  const searchTerm = () => searchInput.value.trim();
+  const category = () => categorySelect.value;
 
   // ---------- Filtering ----------
-  function getFilteredReports() {
-    return reports.filter(r => {
-      const matchesCategory = currentFilter === 'All Categories' || r.category === currentFilter;
-      const term = searchTerm.toLowerCase();
-      const matchesSearch = term === '' ||
-        [r.title, r.owner, r.id, r.tag].some(v => (v || '').toLowerCase().includes(term));
-      return matchesCategory && matchesSearch;
+  function matching() {
+    const term = searchTerm().toLowerCase();
+    return reports.filter(r =>
+      (category() === 'All Categories' || r.category === category()) &&
+      (term === '' || [r.title, r.owner, r.id, r.tag].some(v => (v || '').toLowerCase().includes(term))));
+  }
+
+  // ---------- Summary band ----------
+  // Task figures are counted from the period's list itself, so they always
+  // agree with it; decision figures come from /Reports/Summary.
+  function renderMetrics() {
+    const count = test => reports.filter(test).length;
+    const values = {
+      completed: loaded ? count(r => r.category === 'Completed Tasks') : null,
+      active: loaded ? count(r => r.category === 'Active Tasks') : null,
+      overdue: loaded ? count(r => r.category === 'Active Tasks' && r.badge === 'Overdue') : null,
+      atrisk: loaded ? count(r => r.category === 'Active Tasks' && r.badge === 'At risk') : null,
+      approvals: summary ? summary.approvals : null,
+      returns: summary ? summary.returns : null
+    };
+    root.querySelectorAll('[data-metric]').forEach(el => {
+      const v = values[el.dataset.metric];
+      el.textContent = v === null || v === undefined ? '–' : v;
     });
+  }
+
+  function listedHistory() { return reports.filter(r => r.category === 'Task History').length; }
+  function historyTotal() { return Math.max(summary ? summary.historyTotal : 0, listedHistory()); }
+
+  function renderHistoryNote() {
+    const capped = loaded && summary && summary.historyTotal > listedHistory();
+    historyNote.hidden = !capped;
+    historyNote.textContent = capped
+      ? `This page lists and searches the newest ${listedHistory()} of ${summary.historyTotal} history entries. Export Excel includes all of them. Choose a shorter period to see older ones here.`
+      : '';
+  }
+
+  // ---------- Rows ----------
+  const subLine = (...parts) => `<span class="rpp1-sub">${parts.filter(Boolean).map(escapeHtml).join(' · ')}</span>`;
+  const badge = text => `<span class="rpp1-badge ${BADGES[text] || ''}">${escapeHtml(text)}</span>`;
+
+  function card(r) {
+    const flagged = !!r.badge;
+    return `
+      <li class="rpp1-card" data-report-id="${escapeHtml(r.id)}">
+        ${flagged ? badge(r.badge) : ''}
+        <h4>${escapeHtml(r.title)}</h4>
+        ${subLine(r.owner, r.tag === r.badge ? null : r.tag)}
+        <span class="rpp1-sub">${escapeHtml(r.id)} · ${escapeHtml(r.time)}</span>
+      </li>`;
+  }
+
+  function historyRow(r) {
+    // A history title is "Task name — what happened", or "What happened: Task name".
+    const cut = r.title.indexOf(' — ');
+    const title = cut > -1
+      ? `<strong>${escapeHtml(r.title.slice(0, cut))}</strong> — ${escapeHtml(r.title.slice(cut + 3))}`
+      : `<strong>${escapeHtml(r.title)}</strong>`;
+    // An Employee's list holds only their own entries, so no name is needed.
+    return `
+      <tr data-report-id="${escapeHtml(r.id)}">
+        <td>${title}${subLine(isEmployee ? null : r.owner, r.tag)}</td>
+        <td class="rpp1-when">${escapeHtml(r.time)}</td>
+      </tr>`;
+  }
+
+  function itemRow(r) {
+    const detail = r.badge && r.badge === r.tag ? badge(r.badge)
+      : r.tag === 'Completed' ? badge(r.tag)
+      : `${escapeHtml(r.tag || '—')}${r.badge ? ' ' + badge(r.badge) : ''}`;
+    return `
+      <tr data-report-id="${escapeHtml(r.id)}">
+        <td><strong>${escapeHtml(r.title)}</strong>${subLine(r.owner, r.id)}</td>
+        <td>${detail}</td>
+        <td class="rpp1-when">${escapeHtml(r.time)}</td>
+      </tr>`;
+  }
+
+  function section(def, items, shown, total) {
+    const id = 'rpp1-' + slug(def.category);
+    const el = document.createElement('section');
+    el.className = 'rpp1-section';
+    el.dataset.category = def.category;
+    el.setAttribute('aria-labelledby', id);
+    const body = def.cards
+      ? `<ul class="rpp1-cards">${shown.map(card).join('')}</ul>`
+      : `<div class="rpp1-table-wrap">
+           <table class="rpp1-table rpp1-table--${def.columns.length}">
+             <caption class="visually-hidden">${escapeHtml(def.title || def.category)}</caption>
+             <thead><tr>${def.columns.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>
+             <tbody>${shown.map(def === HISTORY ? historyRow : itemRow).join('')}</tbody>
+           </table>
+         </div>`;
+    el.innerHTML = `
+      <div class="rpp1-section__head">
+        <h3 id="${id}">${escapeHtml(def.title || def.category)}</h3>
+        <span class="rpp1-count">${total}</span>
+      </div>
+      ${body}`;
+    return el;
   }
 
   // ---------- Rendering ----------
-  // Red is reserved for "needs attention now" (Overdue, Retention ended);
-  // amber for "needs attention soon" (At risk, Disposal due soon) — same
-  // two tiers the Records and Task Management pages already use.
-  function reportVisuals(r) {
-    const overdue = r.badge === 'Overdue' || r.badge === 'Retention ended';
-    const risk = r.badge === 'At risk' || r.badge === 'Disposal due soon';
-    return {
-      tone: overdue ? 'overdue' : r.tone,
-      badgeClass: overdue ? 'is-overdue' : risk ? 'is-risk' : '',
-      // A record's whole tag IS its badge text ("Retention ended" etc.) —
-      // show that as the colored badge instead of flattening it to plain
-      // gray tag text. A task's tag and badge are independent, so both show.
-      tagIsBadge: !!(r.badge && r.badge === r.tag)
-    };
-  }
-
-  // Single plain row — used for look-up-only groups (Completed, History,
-  // Archived, Disposed) and for the flat paginated view when one specific
-  // category is selected.
-  function renderReportRow(r) {
-    const { tone, badgeClass, tagIsBadge } = reportVisuals(r);
+  function emptyState(message) {
     const el = document.createElement('div');
-    el.className = 'report-row';
-    el.innerHTML = `
-      <div class="item-icon tone-${tone}">
-        <span class="material-symbols-outlined filled-icon">${r.icon}</span>
-      </div>
-      <div class="item-info">
-        <h3 class="item-title">${escapeHtml(r.title)}</h3>
-        <div class="item-meta">
-          <span class="meta-owner">${escapeHtml(r.owner)}</span>
-          <span class="meta-dot"></span>
-          ${tagIsBadge
-            ? `<span class="meta-badge ${badgeClass}">${escapeHtml(r.tag)}</span>`
-            : `<span class="meta-tag">${escapeHtml(r.tag || '—')}</span>
-               ${r.badge ? `<span class="meta-badge ${badgeClass}">${escapeHtml(r.badge)}</span>` : ''}`}
-        </div>
-      </div>
-      <div class="item-right">
-        <span class="item-time">${escapeHtml(r.time)}</span>
-        <span class="item-id">ID: #${escapeHtml(r.id)}</span>
-      </div>
-    `;
+    el.className = 'rpp1-empty';
+    el.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">inbox</span><p>${escapeHtml(message)}</p>`;
     return el;
   }
 
-  // Two-up card — used for the groups someone actually scans for "what
-  // needs me" (Active Tasks, Retained), badge up front in the corner.
-  function renderReportCard(r) {
-    const { tone, badgeClass, tagIsBadge } = reportVisuals(r);
-    const el = document.createElement('div');
-    el.className = 'report-card';
-    el.innerHTML = `
-      <div class="report-card__top">
-        <div class="item-icon tone-${tone}">
-          <span class="material-symbols-outlined filled-icon">${r.icon}</span>
-        </div>
-        ${tagIsBadge ? `<span class="meta-badge ${badgeClass}">${escapeHtml(r.tag)}</span>`
-          : (r.badge ? `<span class="meta-badge ${badgeClass}">${escapeHtml(r.badge)}</span>` : '')}
-      </div>
-      <h3 class="item-title">${escapeHtml(r.title)}</h3>
-      <div class="item-meta">
-        ${tagIsBadge
-          ? `<span class="meta-owner">${escapeHtml(r.owner)}</span>`
-          : `<span class="meta-owner">${escapeHtml(r.owner)}</span>${r.tag ? `<span class="meta-dot"></span><span class="meta-tag">${escapeHtml(r.tag)}</span>` : ''}`}
-      </div>
-      <div class="report-card__foot">
-        <span class="item-time">${escapeHtml(r.time)}</span>
-        <span class="item-id">#${escapeHtml(r.id)}</span>
-      </div>
-    `;
-    return el;
-  }
-
-  // One category section: header (icon, name, count) + its items at the
-  // density that category's own job calls for, capped with a "Show N more"
-  // expand past GROUP_CAP (same reveal-in-place pattern Time Logs already
-  // uses for a long session list).
-  function renderGroup(def, items) {
-    const wrap = document.createElement('div');
-    wrap.className = 'report-group';
-
-    const head = document.createElement('div');
-    head.className = 'report-group__head';
-    head.innerHTML = `
-      <span class="report-group__icon"><span class="material-symbols-outlined">${def.icon}</span></span>
-      <span class="report-group__name">${escapeHtml(def.category)}</span>
-      <span class="report-group__count">${items.length}</span>
-      <span class="report-group__line"></span>
-    `;
-    wrap.appendChild(head);
-
-    const container = document.createElement('div');
-    container.className = def.density === 'grid' ? 'report-grid' : 'report-stack';
-    wrap.appendChild(container);
-
-    const renderOne = def.density === 'grid' ? renderReportCard : renderReportRow;
-    const extra = items.length - GROUP_CAP;
-    items.forEach((r, i) => {
-      const el = renderOne(r);
-      if (i >= GROUP_CAP) { el.hidden = true; el.dataset.extraReportItem = 'true'; }
-      container.appendChild(el);
+  function pageButton(label, content, page, disabled, current) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rpp1-page' + (current ? ' is-current' : '');
+    b.setAttribute('aria-label', label);
+    if (current) b.setAttribute('aria-current', 'page');
+    b.innerHTML = content;
+    b.disabled = disabled;
+    b.addEventListener('click', () => {
+      currentPage = page;
+      render();
+      // Keep keyboard users on the pager after it is redrawn.
+      const again = pagerEl.querySelector(`[aria-label="${label}"]:not(:disabled)`) || pagerEl.querySelector('.is-current');
+      if (again) again.focus();
     });
+    return b;
+  }
 
-    if (extra > 0) {
-      const moreBtn = document.createElement('button');
-      moreBtn.type = 'button';
-      moreBtn.className = 'report-group__more';
-      moreBtn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>Show ${extra} more</span>`;
-      moreBtn.addEventListener('click', () => {
-        const hiddenEls = container.querySelectorAll('[data-extra-report-item]');
-        const expanding = !moreBtn.classList.contains('is-expanded');
-        hiddenEls.forEach(el => { el.hidden = !expanding; });
-        moreBtn.classList.toggle('is-expanded', expanding);
-        moreBtn.querySelector('span:last-child').textContent = expanding ? 'Show fewer' : `Show ${extra} more`;
-      });
-      wrap.appendChild(moreBtn);
+  function renderPager(totalPages) {
+    pagerEl.innerHTML = '';
+    if (totalPages < 2) return;
+    const icon = name => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`;
+    pagerEl.appendChild(pageButton('Previous page', icon('chevron_left'), currentPage - 1, currentPage === 1));
+    // First, last, and the pages around the current one.
+    let last = 0;
+    for (let n = 1; n <= totalPages; n++) {
+      if (n !== 1 && n !== totalPages && Math.abs(n - currentPage) > 1) continue;
+      if (last && n - last > 1) pagerEl.insertAdjacentHTML('beforeend', '<span class="rpp1-gap" aria-hidden="true">…</span>');
+      pagerEl.appendChild(pageButton(`Page ${n}`, String(n), n, false, n === currentPage));
+      last = n;
     }
-
-    return wrap;
+    pagerEl.appendChild(pageButton('Next page', icon('chevron_right'), currentPage + 1, currentPage === totalPages));
   }
 
-  function renderEmptyState(message) {
-    const el = document.createElement('div');
-    el.className = 'empty-state';
-    el.innerHTML = `
-      <span class="material-symbols-outlined">inbox</span>
-      <span class="empty-state-title">${escapeHtml(message)}</span>
-    `;
-    return el;
-  }
-
-  function renderPageNumbers(totalPages) {
-    paginationControlsEl.innerHTML = '';
-
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'page-nav';
-    prevBtn.setAttribute('aria-label', 'Previous page');
-    prevBtn.innerHTML = '<span class="material-symbols-outlined">chevron_left</span>';
-    prevBtn.disabled = currentPage === 1;
-    prevBtn.addEventListener('click', () => goToPage(currentPage - 1));
-    paginationControlsEl.appendChild(prevBtn);
-
-    const current = document.createElement('span');
-    current.className = 'page-current';
-    current.textContent = currentPage;
-    paginationControlsEl.appendChild(current);
-
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'page-nav';
-    nextBtn.setAttribute('aria-label', 'Next page');
-    nextBtn.innerHTML = '<span class="material-symbols-outlined">chevron_right</span>';
-    nextBtn.disabled = currentPage === totalPages;
-    nextBtn.addEventListener('click', () => goToPage(currentPage + 1));
-    paginationControlsEl.appendChild(nextBtn);
-  }
+  const totalFor = (def, items) =>
+    // History may be longer than what the page lists (see the note above it).
+    def === HISTORY && !searchTerm() ? historyTotal() : items.length;
 
   function render() {
+    updateClear();
     if (!loaded) return; // keep the placeholders (or the error) on screen
-    const filtered = getFilteredReports();
-    reportListEl.innerHTML = '';
+    renderMetrics();
+    renderHistoryNote();
+    const filtered = matching();
+    listEl.innerHTML = '';
+    pagerEl.innerHTML = '';
 
     if (filtered.length === 0) {
-      const periodChosen = document.getElementById('period-select').value !== 'all';
       const message = reports.length === 0
-        ? (periodChosen ? 'No activity in this period.' : 'No reports yet.')
+        ? (appliedPeriod ? 'No activity in this period.' : 'No reports yet.')
         : 'No reports match your search or filter.';
-      reportListEl.appendChild(renderEmptyState(message));
-      paginationControlsEl.innerHTML = '';
-      paginationStatusEl.textContent = 'Showing 0 of 0 reports';
+      listEl.appendChild(emptyState(message));
+      statusEl.textContent = 'Showing 0 reports';
       return;
     }
 
-    if (currentFilter === 'All Categories') {
-      renderGrouped(filtered);
-    } else {
-      renderFlatPaged(filtered);
+    if (category() === 'All Categories') {
+      let sections = 0;
+      SECTIONS.forEach(def => {
+        const items = filtered.filter(r => r.category === def.category);
+        if (!items.length) return;
+        sections++;
+        const el = section(def, items, items.slice(0, def.preview), totalFor(def, items));
+        if (items.length > def.preview) {
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'rpp1-link rpp1-more';
+          // "All" would be wrong when the page lists only the newest history.
+          const capped = def === HISTORY && totalFor(def, items) > items.length;
+          more.textContent = `View ${capped ? 'the newest' : 'all'} ${items.length} in ${def.title || def.category}`;
+          more.addEventListener('click', () => {
+            categorySelect.value = def.category;
+            onFilterChange();
+            categorySelect.focus();
+          });
+          el.appendChild(more);
+        }
+        listEl.appendChild(el);
+      });
+      statusEl.textContent = `${filtered.length} report${filtered.length === 1 ? '' : 's'} in ${sections} categor${sections === 1 ? 'y' : 'ies'}`;
+      return;
     }
+
+    const def = SECTIONS.find(s => s.category === category());
+    const totalPages = Math.max(1, Math.ceil(filtered.length / def.page));
+    currentPage = Math.min(Math.max(1, currentPage), totalPages);
+    const start = (currentPage - 1) * def.page;
+    listEl.appendChild(section(def, filtered, filtered.slice(start, start + def.page), totalFor(def, filtered)));
+    renderPager(totalPages);
+    statusEl.textContent = `Showing ${start + 1}–${Math.min(start + def.page, filtered.length)} of ${filtered.length} reports · Page ${currentPage} of ${totalPages}`;
   }
 
-  // "All Categories": grouped by category, each at the density that
-  // category's job calls for, capped with a per-group expand — no numbered
-  // pagination, since every group is already capped on its own.
-  function renderGrouped(filtered) {
-    const byCategory = {};
-    filtered.forEach(r => { (byCategory[r.category] = byCategory[r.category] || []).push(r); });
-    const groupDefs = GROUPS.filter(g => byCategory[g.category] && byCategory[g.category].length);
-    groupDefs.forEach(g => reportListEl.appendChild(renderGroup(g, byCategory[g.category])));
-
-    paginationControlsEl.innerHTML = '';
-    paginationStatusEl.textContent =
-      `Showing ${filtered.length} of ${reports.length} report${reports.length === 1 ? '' : 's'} across ${groupDefs.length} categor${groupDefs.length === 1 ? 'y' : 'ies'}`;
+  // ---------- Filters ----------
+  function updateClear() {
+    clearBtn.hidden = !searchTerm() && category() === 'All Categories' && periodSelect.value === 'all';
   }
 
-  // One specific category selected: back to a flat, numbered-paginated list
-  // — there's only one group in view, so grouping has nothing left to do,
-  // and a single long category (e.g. many Archived records) still wants
-  // real pagination rather than one long expand.
-  function renderFlatPaged(filtered) {
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    if (currentPage > totalPages) currentPage = totalPages;
-
-    const start = (currentPage - 1) * PAGE_SIZE;
-    const pageItems = filtered.slice(start, start + PAGE_SIZE);
-    pageItems.forEach(r => reportListEl.appendChild(renderReportRow(r)));
-
-    renderPageNumbers(totalPages);
-    const shownStart = (currentPage - 1) * PAGE_SIZE + 1;
-    const shownEnd = Math.min(currentPage * PAGE_SIZE, filtered.length);
-    paginationStatusEl.textContent = `Showing ${shownStart}-${shownEnd} of ${filtered.length} reports`;
-  }
-
-  function goToPage(num) {
-    const filtered = getFilteredReports();
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    currentPage = Math.min(Math.max(1, num), totalPages);
-    render();
-  }
-
-  function escapeHtml(value) {
-    const div = document.createElement('div');
-    div.textContent = value ?? '';
-    return div.innerHTML;
-  }
-
-  // ---------- Filter dropdown ----------
-  filterBtn.addEventListener('click', () => {
-    filterDropdown.classList.toggle('open');
-  });
-
-  filterDropdown.querySelectorAll('.filter-option').forEach(btn => {
-    btn.addEventListener('click', () => {
-      currentFilter = btn.dataset.value;
-      currentFilterLabel.textContent = currentFilter;
-      filterDropdown.querySelectorAll('.filter-option').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      filterDropdown.classList.remove('open');
-      currentPage = 1;
-      render();
-    });
-  });
-
-  window.addEventListener('click', (e) => {
-    if (!filterBtn.contains(e.target) && !filterDropdown.contains(e.target)) {
-      filterDropdown.classList.remove('open');
-    }
-  });
-
-  // ---------- Search ----------
-  searchInput.addEventListener('input', (e) => {
-    searchTerm = e.target.value;
+  function onFilterChange() {
     currentPage = 1;
+    rememberFilters();
     render();
-  });
+  }
 
-  // ---------- Public API for wiring real data in later ----------
-  // Example: ReportsPage.addReport({ id: '45821-B', title: 'Business Registration Report',
-  //   owner: 'Lao, Chandrei Emerson V.', tag: 'Processing', badge: null,
-  //   icon: 'schedule', tone: 'primary', time: '2 hours ago', category: 'Task History' });
-  window.ReportsPage = {
-    addReport(report) {
-      reports.push(report);
-      render();
-    },
-    setReports(newReports) {
-      reports = newReports;
-      loaded = true;
-      currentPage = 1;
-      render();
-    },
-    getReports() {
-      return reports.slice();
+  searchInput.addEventListener('input', onFilterChange);
+  categorySelect.addEventListener('change', onFilterChange);
+
+  // Keeps the choices in the address, so a refresh (or a live update) keeps them.
+  function rememberFilters() {
+    const url = new URL(window.location.href);
+    ['period', 'from', 'to', 'category', 'q'].forEach(k => url.searchParams.delete(k));
+    if (appliedChoice !== 'all') url.searchParams.set('period', appliedChoice);
+    if (appliedChoice === 'custom' && appliedPeriod) {
+      url.searchParams.set('from', appliedPeriod.from);
+      url.searchParams.set('to', appliedPeriod.to);
     }
-  };
-
-  // ---------- Export Data ----------
-  // Downloads exactly what is listed now (search, category and period
-  // applied) as a formatted .xlsx workbook, built server-side
-  // (ReportsController.Export / Services/ReportsExcel.cs) from the same
-  // scoped, authorized dataset Data() returns — the server re-applies the
-  // category/search filters rather than trusting whatever the browser
-  // happened to have filtered client-side.
-  const exportBtn = document.getElementById('export-btn');
-  if (exportBtn) {
-    exportBtn.addEventListener('click', () => {
-      const period = currentPeriod();
-      const url = new URL('/Reports/Export', window.location.origin);
-      if (period) {
-        url.searchParams.set('from', period.from);
-        url.searchParams.set('to', period.to);
-      }
-      if (currentFilter && currentFilter !== 'All Categories') {
-        url.searchParams.set('category', currentFilter);
-      }
-      if (searchTerm) {
-        url.searchParams.set('q', searchTerm);
-      }
-      window.location.href = url.toString();
-    });
+    if (category() !== 'All Categories') url.searchParams.set('category', category());
+    if (searchTerm()) url.searchParams.set('q', searchTerm());
+    history.replaceState(null, '', url);
   }
 
-  // ---------- Load real data from the server ----------
-  // ReportsController.Data returns only what this user is allowed to see.
-  function renderLoadError() {
-    reportListEl.innerHTML = `
-      <div class="load-error" role="alert">
-        <span class="material-symbols-outlined">error</span>
-        <p>Couldn't load reports. Check your connection.</p>
-        <button type="button" class="load-error-retry">Try again</button>
-      </div>
-    `;
-    reportListEl.querySelector('.load-error-retry').addEventListener('click', loadReports);
-    paginationStatusEl.textContent = '';
+  function restoreFilters() {
+    const params = new URLSearchParams(window.location.search);
+    const wanted = params.get('category');
+    if (wanted && [...categorySelect.options].some(o => o.value === wanted)) categorySelect.value = wanted;
+    searchInput.value = params.get('q') || '';
+    const value = params.get('period');
+    if (!value || ![...periodSelect.options].some(o => o.value === value && !o.disabled)) return;
+    periodSelect.value = value;
+    if (value === 'custom') {
+      periodFrom.value = params.get('from') || '';
+      periodTo.value = params.get('to') || '';
+      periodCustom.hidden = false;
+    }
   }
 
-  // ---------- Period filter ----------
+  // ---------- Period ----------
   // Dates are Philippine calendar dates (yyyy-mm-dd), whatever the device's
   // own time zone, to match the office's day.
-  const periodSelect = document.getElementById('period-select');
-  const periodMonths = document.getElementById('period-months');
-  const periodCustom = document.getElementById('period-custom');
-  const periodFrom = document.getElementById('period-from');
-  const periodTo = document.getElementById('period-to');
-  const periodSummary = document.getElementById('period-summary');
-
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
 
@@ -389,10 +323,6 @@
   const pad = n => String(n).padStart(2, '0');
   const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
   const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m is 1-12
-  function shiftMonth(y, m, by) {
-    const t = y * 12 + (m - 1) + by;
-    return { y: Math.floor(t / 12), m: (t % 12) + 1 };
-  }
   function monthRange(y, m) {
     return { from: iso(y, m, 1), to: iso(y, m, lastDay(y, m)), label: `${MONTH_NAMES[m - 1]} ${y}` };
   }
@@ -401,26 +331,32 @@
     return `${MONTH_NAMES[m - 1].slice(0, 3)} ${d}, ${y}`;
   }
 
-  // January–December of the current year as "2026-09" options, grouped
-  // under the year. Months still to come are shown but can't be picked.
+  // January–December of the current year. Months still to come are shown but
+  // can't be picked.
   (function fillMonths() {
     const t = manilaToday();
     periodMonths.label = String(t.y);
     for (let m = 1; m <= 12; m++) {
       const opt = document.createElement('option');
       opt.value = `${t.y}-${pad(m)}`;
-      opt.textContent = MONTH_NAMES[m - 1];
+      opt.textContent = `${MONTH_NAMES[m - 1]} ${t.y}`;
       if (m > t.m) opt.disabled = true;
       periodMonths.appendChild(opt);
     }
   })();
 
   // { from, to, label } for the current choice, or null for All time.
-  function currentPeriod() {
+  function chosenPeriod() {
     const value = periodSelect.value;
     const t = manilaToday();
-    if (value === 'this-month') return monthRange(t.y, t.m);
-    if (value === 'last-month') { const p = shiftMonth(t.y, t.m, -1); return monthRange(p.y, p.m); }
+    if (value === 'last-30') {
+      // Today and the 29 days before it.
+      const start = new Date(Date.UTC(t.y, t.m - 1, t.d - 29));
+      return {
+        from: iso(start.getUTCFullYear(), start.getUTCMonth() + 1, start.getUTCDate()),
+        to: iso(t.y, t.m, t.d), label: 'the last 30 days'
+      };
+    }
     if (/^\d{4}-\d{2}$/.test(value)) { const [y, m] = value.split('-').map(Number); return monthRange(y, m); }
     if (value === 'custom' && periodFrom.value && periodTo.value) {
       return { from: periodFrom.value, to: periodTo.value,
@@ -429,41 +365,9 @@
     return null;
   }
 
-  function showPeriodSummary(period) {
-    if (!period) { periodSummary.hidden = true; periodSummary.textContent = ''; return; }
-    periodSummary.textContent = '';
-    periodSummary.append(`Showing activity in ${period.label}. `);
-    const clear = document.createElement('button');
-    clear.type = 'button';
-    clear.className = 'period-clear';
-    clear.textContent = 'Show all time';
-    clear.addEventListener('click', () => { periodSelect.value = 'all'; onPeriodChange(); });
-    periodSummary.appendChild(clear);
-    periodSummary.hidden = false;
-  }
-
-  // Keeps the choice in the address, so a refresh (or a live update) keeps it.
-  function rememberPeriod() {
-    const url = new URL(window.location.href);
-    ['period', 'from', 'to'].forEach(k => url.searchParams.delete(k));
-    if (periodSelect.value !== 'all') url.searchParams.set('period', periodSelect.value);
-    if (periodSelect.value === 'custom') {
-      url.searchParams.set('from', periodFrom.value);
-      url.searchParams.set('to', periodTo.value);
-    }
-    history.replaceState(null, '', url);
-  }
-
-  function restorePeriod() {
-    const params = new URLSearchParams(window.location.search);
-    const value = params.get('period');
-    if (!value || ![...periodSelect.options].some(o => o.value === value)) return;
-    periodSelect.value = value;
-    if (value === 'custom') {
-      periodFrom.value = params.get('from') || '';
-      periodTo.value = params.get('to') || '';
-      periodCustom.hidden = false;
-    }
+  function showPeriodSummary() {
+    periodSummary.textContent = appliedPeriod ? `Showing activity in ${appliedPeriod.label}.` : 'Showing all activity.';
+    periodReset.hidden = !appliedPeriod;
   }
 
   function onPeriodChange() {
@@ -476,14 +380,31 @@
         periodFrom.value = periodFrom.value || iso(t.y, t.m, 1);
         periodTo.value = periodTo.value || iso(t.y, t.m, t.d);
       }
+      updateClear();
       periodFrom.focus();
       return; // waits for Apply
     }
-    rememberPeriod();
     loadReports();
   }
 
+  function showAllTime() {
+    periodSelect.value = 'all';
+    onPeriodChange();
+    periodSelect.focus();
+  }
+
   periodSelect.addEventListener('change', onPeriodChange);
+  periodReset.addEventListener('click', showAllTime);
+  clearBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    categorySelect.value = 'All Categories';
+    const reload = appliedPeriod !== null;
+    periodSelect.value = 'all';
+    periodCustom.hidden = true;
+    periodFrom.value = periodTo.value = '';
+    if (reload) loadReports(); else onFilterChange();
+    searchInput.focus();
+  });
   periodCustom.addEventListener('submit', (e) => {
     e.preventDefault();
     if (periodFrom.value > periodTo.value) {
@@ -491,32 +412,91 @@
       periodTo.reportValidity();
       return;
     }
-    periodTo.setCustomValidity('');
-    rememberPeriod();
     loadReports();
   });
-  periodTo.addEventListener('input', () => periodTo.setCustomValidity(''));
+  [periodFrom, periodTo].forEach(el => el.addEventListener('input', () => periodTo.setCustomValidity('')));
 
-  function loadReports() {
-    const period = currentPeriod();
-    const url = new URL('/Reports/Data', window.location.origin);
+  // ---------- Export ----------
+  // The workbook holds the period, category and search shown now. The server
+  // applies them itself to the viewer's authorized data.
+  $('export-btn').addEventListener('click', () => {
+    const url = new URL('/Reports/Export', window.location.origin);
+    if (appliedPeriod) {
+      url.searchParams.set('from', appliedPeriod.from);
+      url.searchParams.set('to', appliedPeriod.to);
+    }
+    if (category() !== 'All Categories') url.searchParams.set('category', category());
+    if (searchTerm()) url.searchParams.set('q', searchTerm());
+    window.location.href = url.toString();
+  });
+
+  // ---------- Load from the server ----------
+  // ReportsController returns only what this user is allowed to see.
+  function renderLoadError(error) {
+    const signedOut = error && error.status === 401;
+    listEl.innerHTML = `
+      <div class="rpp1-empty load-error" role="alert">
+        <span class="material-symbols-outlined" aria-hidden="true">error</span>
+        <p>${escapeHtml((error && error.message) || "Couldn't load reports. Check your connection.")}</p>
+        ${signedOut ? '<a class="rpp1-btn" href="/Account/Login">Sign in</a>'
+          : '<button type="button" class="rpp1-btn load-error-retry">Try again</button>'}
+      </div>`;
+    const retry = listEl.querySelector('.load-error-retry');
+    if (retry) retry.addEventListener('click', loadReports);
+    statusEl.textContent = '';
+  }
+
+  async function getJson(path, period) {
+    const url = new URL(path, window.location.origin);
     if (period) {
       url.searchParams.set('from', period.from);
       url.searchParams.set('to', period.to);
     }
-    showPeriodSummary(period);
-
-    loaded = false;
-    reportListEl.innerHTML = skeletonHtml;
-    reportListEl.setAttribute('aria-busy', 'true');
-    paginationStatusEl.textContent = 'Loading reports...';
-    fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-      .then(res => res.ok ? res.json() : Promise.reject(res.status))
-      .then(data => window.ReportsPage.setReports(Array.isArray(data) ? data : []))
-      .catch(renderLoadError)
-      .finally(() => reportListEl.removeAttribute('aria-busy'));
+    const res = await fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw { status: res.status, message: body && body.message };
+    }
+    return res.json();
   }
 
-  restorePeriod();
+  async function loadReports() {
+    appliedPeriod = chosenPeriod();
+    appliedChoice = appliedPeriod ? periodSelect.value : 'all';
+    const mine = ++requestNo; // a slower, older request must not overwrite a newer one
+
+    loaded = false;
+    summary = null;
+    reports = [];
+    currentPage = 1;
+    rememberFilters();
+    showPeriodSummary();
+    updateClear();
+    renderMetrics();
+    historyNote.hidden = true;
+    pagerEl.innerHTML = '';
+    listEl.innerHTML = skeletonHtml;
+    listEl.setAttribute('aria-busy', 'true');
+    statusEl.textContent = 'Loading reports...';
+
+    try {
+      const [data, figures] = await Promise.all([
+        getJson('/Reports/Data', appliedPeriod),
+        // The lists still show if only the figures can't be read.
+        getJson('/Reports/Summary', appliedPeriod).catch(() => null)
+      ]);
+      if (mine !== requestNo) return;
+      reports = Array.isArray(data) ? data : [];
+      summary = figures;
+      loaded = true;
+      render();
+    } catch (error) {
+      if (mine === requestNo) renderLoadError(error);
+    } finally {
+      if (mine === requestNo) listEl.removeAttribute('aria-busy');
+    }
+  }
+
+  restoreFilters();
   loadReports();
 })();

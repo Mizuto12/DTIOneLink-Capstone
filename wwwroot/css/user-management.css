@@ -69,7 +69,7 @@
 
 .um-search-input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(0,30,101,0.1);
+    box-shadow: 0 0 0 3px rgba(30, 67, 135, 0.1);
 }
 
 /* ── Empty state ─────────────────────────────────────────── */
@@ -163,7 +163,7 @@
     background: #ffffff;
     border: 1px solid var(--outline-variant);
     border-radius: 20px;
-    box-shadow: 0 1px 3px rgba(0, 30, 101, 0.06), 0 8px 24px rgba(0, 30, 101, 0.05);
+    box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 8px 24px rgba(30, 67, 135, 0.05);
     overflow: hidden;
 }
 
@@ -286,7 +286,7 @@
 
 .um-input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(0,30,101,0.1);
+    box-shadow: 0 0 0 3px rgba(30, 67, 135, 0.1);
 }
 
 /* w-full px-4 py-3 bg-surface-container-lowest
@@ -311,7 +311,7 @@
 
 .um-select:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(0,30,101,0.1);
+    box-shadow: 0 0 0 3px rgba(30, 67, 135, 0.1);
 }
 
 /* w-full bg-primary text-white py-4 rounded-2xl font-bold
@@ -333,12 +333,12 @@
     font-weight: 700;
     letter-spacing: 0.1em;
     cursor: pointer;
-    box-shadow: 0 8px 20px rgba(0,30,101,0.2);
+    box-shadow: 0 8px 20px rgba(30, 67, 135, 0.2);
     transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
     margin-top: 4px;
 }
 
-.um-btn-save:hover  { background: rgba(0,30,101,0.95); box-shadow: 0 8px 24px rgba(0,30,101,0.25); }
+.um-btn-save:hover  { background: rgba(30, 67, 135, 0.95); box-shadow: 0 8px 24px rgba(30, 67, 135, 0.25); }
 .um-btn-save:active { transform: scale(0.95); }
 .um-btn-save .material-symbols-outlined { font-size: 18px; }
 
@@ -736,7 +736,7 @@
     padding: 24px;
     border: none;
     border-radius: 16px;
-    box-shadow: 0 16px 40px rgba(0,30,101,0.25);
+    box-shadow: 0 16px 40px rgba(30, 67, 135, 0.25);
 }
 .um-dialog::backdrop { background: rgba(0,0,0,0.4); }
 .um-dialog-name { margin: 4px 0 16px; font-size: 16px; font-weight: 700; }
@@ -878,7 +878,7 @@
 .um-row.um-row-highlight.um-row-highlight-fade td { background: transparent; }
 
 .um-btn-change:focus-visible,
-.um-role-option:has(input:focus-visible) { outline: 3px solid rgba(0,30,101,0.35); outline-offset: 2px; }
+.um-role-option:has(input:focus-visible) { outline: 3px solid rgba(30, 67, 135, 0.35); outline-offset: 2px; }
 
 /* ── Change Role pop-up: steps, preview, warnings ────────── */
 .um-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
@@ -916,7 +916,7 @@
 .um-division-option input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--primary); flex-shrink: 0; }
 .um-division-option strong { display: block; font-size: 16px; }
 .um-division-option small { display: block; font-size: 12px; line-height: 1.3; color: var(--secondary); }
-.um-division-option:has(input:focus-visible) { outline: 3px solid rgba(0,30,101,0.35); outline-offset: 2px; }
+.um-division-option:has(input:focus-visible) { outline: 3px solid rgba(30, 67, 135, 0.35); outline-offset: 2px; }
 @media (max-width: 520px) {
     .um-division-options { grid-template-columns: 1fr; }
 }

@@ -1,0 +1,36 @@
+@model IReadOnlyList<DTIOneLink.Models.TaskHistoryEntry>
+@{
+    var previewable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pdf", ".jpg", ".jpeg", ".png" };
+    // The newest entries show at once; "Show all" reveals the rest.
+    const int Shown = 6;
+}
+<ul class="tw-activity">
+    @for (var i = 0; i < Model.Count; i++)
+    {
+        var entry = Model[i];
+        <li class="@entry.Dot" hidden="@(i >= Shown)" data-history-extra="@(i >= Shown ? "true" : null)">
+            <div class="tw-activity__who">
+                <strong>@entry.User</strong>
+                <time datetime="@entry.When.ToString("yyyy-MM-ddTHH:mm")">@entry.When.ToString("MMM d, h:mm tt")</time>
+            </div>
+            <p>@entry.Details</p>
+            @if (entry.Submission != null)
+            {
+                @* The result belongs to this entry's own submission. *@
+                if (!string.IsNullOrWhiteSpace(entry.Submission.Result))
+                {
+                    <p><strong>Result:</strong> @entry.Submission.Result</p>
+                }
+                if (previewable.Contains(System.IO.Path.GetExtension(entry.Submission.ProofFileName)))
+                {
+                    <a asp-controller="Employee" asp-action="PreviewProof" asp-route-submissionId="@entry.Submission.Id" target="_blank" rel="noopener">Preview<span class="visually-hidden"> @entry.Submission.ProofFileName</span></a>
+                }
+                <a asp-controller="Employee" asp-action="DownloadProof" asp-route-submissionId="@entry.Submission.Id">@entry.Submission.ProofFileName</a>
+            }
+        </li>
+    }
+</ul>
+@if (Model.Count > Shown)
+{
+    <button type="button" class="tw-link" data-history-all aria-expanded="false">Show all @Model.Count entries</button>
+}

@@ -41,26 +41,165 @@ namespace DTIOneLink.Controllers
         private static string Pick(string? value, string[] allowed) =>
             allowed.FirstOrDefault(a => string.Equals(a, value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? allowed[0];
 
-        // GET: /Tasks/Index?q=&status=&priority=&department=&employeeId=&due=&sort=&page=
-        // Workflow monitoring: every filter is applied in the database query,
-        // on top of the same department scope as before.
-        public async Task<IActionResult> Index(
-            string? q, string? status, string? priority, string? department,
-            int? employeeId, string? due, string? sort, int page = 1)
+        // Extracted unchanged from BuildIndexModelAsync (P16.2) so the new
+        // Calendar action can reuse the exact same department/office-wide
+        // scoping rule Task Management's list already enforces, instead of
+        // writing a second, possibly-diverging copy of it.
+        private IQueryable<TaskItem> ScopedTasksQuery(bool isOfficeWide, string? ownDepartment, int? currentUserId)
+        {
+            IQueryable<TaskItem> scoped = _context.TaskItems;
+
+            // Office-wide (SuperAdmin, via ManageOfficeWideTasks) sees every
+            // task. Everyone else who can reach these pages (Admin/Supervisor)
+            // sees what the shared rule allows — the same one the Admin
+            // Dashboard uses. Seeing a task is not permission to change it.
+            if (!isOfficeWide)
+            {
+                scoped = scoped.Where(TaskScope.VisibleToDivisionManager(ownDepartment, currentUserId));
+            }
+
+            return scoped;
+        }
+
+        // GET: /Tasks/Calendar?year=&month=
+        // Read-only calendar view over real TaskItem.DueDate values only —
+        // no Records retention/disposal dates (RecordEntry has no real
+        // DateTime field for that; see the P16.2 report). Admin/Supervisor
+        // see their own department's scope, SuperAdmin sees every
+        // department — the exact same scope Task Management's list already
+        // uses (ScopedTasksQuery), never a new rule written for this page.
+        public async Task<IActionResult> Calendar(int? year, int? month)
         {
             if (!CanAccessTaskManagement())
             {
                 return StatusCode(403);
             }
 
-            return View(await BuildIndexModelAsync(q, status, priority, department, employeeId, due, sort, page));
+            var today = TimeZoneHelper.PhilippineToday;
+            var y = year ?? today.Year;
+            var m = month ?? today.Month;
+            if (m < 1 || m > 12 || y < 2000 || y > 2100)
+            {
+                y = today.Year;
+                m = today.Month;
+            }
+
+            var isOfficeWide = IsOfficeWideTaskManager();
+            var ownDepartment = CurrentUserDepartment();
+            var currentUserId = HttpContext.Session.GetInt32("UserId");
+
+            var monthStart = new DateTime(y, m, 1);
+            var monthEnd = monthStart.AddMonths(1);
+
+            var tasks = await ScopedTasksQuery(isOfficeWide, ownDepartment, currentUserId)
+                .Where(t => t.DueDate >= monthStart && t.DueDate < monthEnd)
+                .Include(t => t.Assignments).ThenInclude(a => a.User)
+                .Include(t => t.ParentTask)
+                .AsSplitQuery()
+                .AsNoTracking() // read-only calendar
+                .OrderBy(t => t.DueDate)
+                .ToListAsync();
+
+            var model = new CalendarMonthViewModel
+            {
+                Year = y,
+                Month = m,
+                ControllerName = "Tasks",
+                ActionName = nameof(Calendar),
+                Events = tasks.Select(t =>
+                {
+                    // Same row-click rule _TaskList.cshtml already applies:
+                    // a Main Task opens its own details page; a subtask
+                    // opens Edit, UNLESS it's a subtask of a task the OPD
+                    // assigned directly and this viewer isn't office-wide
+                    // (then it isn't clickable at all, matching the removed
+                    // edit-icon rule there).
+                    var effectiveTaskType = t.TaskType ?? t.ParentTask?.TaskType;
+                    var canOpenForEdit = isOfficeWide || !TaskTypes.IsAssignedByOpd(effectiveTaskType);
+                    string? url = !CanOpenManagementPage(t)
+                        // Visible only because it is assigned to this viewer.
+                        ? Url.Action("Details", "Dashboard", new { id = t.Id })
+                        : t.TaskLevel == TaskLevels.Main
+                            ? Url.Action(nameof(MainTaskDetails), "Tasks", new { id = t.Id })
+                            : (canOpenForEdit ? Url.Action(nameof(Edit), "Tasks", new { id = t.Id }) : null);
+
+                    var assignees = t.Assignments.Where(a => a.User != null).Select(a => a.User!.FullName).Distinct().ToList();
+
+                    return new CalendarEventViewModel
+                    {
+                        TaskId = t.Id,
+                        TaskName = t.TaskName,
+                        DueDate = t.DueDate,
+                        Priority = t.Priority,
+                        DisplayStatus = TaskWorkflow.DisplayStatus(t.Status, t.DueDate),
+                        DisplayLabel = TaskWorkflow.DisplayLabel(t.Status, t.DueDate),
+                        AssigneeDisplay = assignees.Count > 1 ? $"{assignees.Count} assignees" : (assignees.FirstOrDefault() ?? "Unassigned"),
+                        DetailsUrl = url,
+                        IsMain = t.TaskLevel == TaskLevels.Main
+                    };
+                }).ToList()
+            };
+
+            return View(model);
+        }
+
+        // GET: /Tasks/Index?q=&status=&priority=&department=&employeeId=&due=&sort=&page=
+        // Workflow monitoring: every filter is applied in the database query,
+        // on top of the same department scope as before.
+        public async Task<IActionResult> Index(
+            string? q, string? status, string? priority, string? department,
+            int? employeeId, string? due, string? sort, int page = 1, string? stage = null, string? view = null)
+        {
+            if (!CanAccessTaskManagement())
+            {
+                return StatusCode(403);
+            }
+
+            // Board (everyone here) and Timeline (Admin only), chosen by URL.
+            // Anything else is the List.
+            var wantsTimeline = string.Equals(view, "timeline", StringComparison.OrdinalIgnoreCase);
+            if (IsOfficeWideTaskManager())
+            {
+                if (string.Equals(view, "board", StringComparison.OrdinalIgnoreCase))
+                {
+                    return await OfficeBoardAsync();
+                }
+            }
+            else if (wantsTimeline || string.Equals(view, "board", StringComparison.OrdinalIgnoreCase))
+            {
+                var tasks = await LedgerTasks.ForViewerAsync(
+                    _context, isOfficeWide: false, isDepartmentElevated: true,
+                    CurrentUserDepartment(), HttpContext.Session.GetInt32("UserId"));
+                ViewData["LedgerView"] = wantsTimeline ? "timeline" : "board";
+                return View("Ledger", tasks);
+            }
+
+            return View(await BuildIndexModelAsync(q, status, priority, department, employeeId, due, sort, page, stage));
+        }
+
+        // The Division filter's rule (the same effective-department priority as
+        // the visibility scope).
+        private static System.Linq.Expressions.Expression<Func<TaskItem, bool>> InDivision(string division) => t =>
+            (t.OwningDepartment != null && t.OwningDepartment == division) ||
+            (t.OwningDepartment == null && t.ParentTask != null && t.ParentTask.OwningDepartment == division) ||
+            (t.OwningDepartment == null && (t.ParentTask == null || t.ParentTask.OwningDepartment == null) &&
+                t.Assignments.Any(a => a.User != null && a.User.Department == division));
+
+        // The office-wide Board: the same cards as the SuperAdmin Dashboard's
+        // Task Ledger (WorkBoard), shown inside Task Management.
+        private async Task<IActionResult> OfficeBoardAsync()
+        {
+            var cutoff = TimeZoneHelper.PhilippineNow.AddDays(-WorkBoard.CompletedWindowDays);
+            var (items, _) = await WorkBoard.LoadAsync(_context, cutoff);
+            ViewData["BoardOnly"] = true;
+            return View("~/Views/SuperAdmin.cshtml", new SuperAdminDashboardViewModel { WorkItems = items });
         }
 
         // The Task Management list (filters, counts, one page of tasks). Also
         // shown behind the Create Task form, so it overlays the real list.
         private async Task<TaskIndexViewModel> BuildIndexModelAsync(
             string? q, string? status, string? priority, string? department,
-            int? employeeId, string? due, string? sort, int page)
+            int? employeeId, string? due, string? sort, int page, string? stage = null)
         {
             var isOfficeWide = IsOfficeWideTaskManager();
             var ownDepartment = CurrentUserDepartment();
@@ -79,33 +218,7 @@ namespace DTIOneLink.Controllers
                 model.Search = model.Search[..100];
             }
 
-            IQueryable<TaskItem> scoped = _context.TaskItems;
-
-            // Office-wide (SuperAdmin, via ManageOfficeWideTasks) sees every
-            // task regardless of department. Everyone else who can reach
-            // this action (Admin/Supervisor) only sees tasks with at least
-            // one assignee in their own department.
-            if (!isOfficeWide)
-            {
-                // Effective-department priority: this task's own
-                // OwningDepartment first; if null, inherit the parent Main
-                // Task's OwningDepartment (covers a just-created OPD subtask
-                // with zero assignees); only if BOTH are null (a legacy task
-                // from before OwningDepartment existed) fall back to any
-                // assignee's own Department. The legacy fallback never
-                // overrides an explicit OwningDepartment.
-                scoped = scoped.Where(t =>
-                    (t.OwningDepartment != null && t.OwningDepartment == ownDepartment) ||
-                    (t.OwningDepartment == null && t.ParentTask != null && t.ParentTask.OwningDepartment == ownDepartment) ||
-                    (t.OwningDepartment == null && (t.ParentTask == null || t.ParentTask.OwningDepartment == null) &&
-                        t.Assignments.Any(a => a.User != null && a.User.Department == ownDepartment)) ||
-                    // A directive reassigned to this Admin across departments
-                    // (ReassignResponsibleAdmin) still needs to show up here,
-                    // or they'd have no way to find it at all.
-                    (t.ResponsibleAdminUserId.HasValue && t.ResponsibleAdminUserId.Value == currentUserId) ||
-                    (t.ParentTask != null && t.ParentTask.ResponsibleAdminUserId.HasValue &&
-                        t.ParentTask.ResponsibleAdminUserId.Value == currentUserId));
-            }
+            IQueryable<TaskItem> scoped = ScopedTasksQuery(isOfficeWide, ownDepartment, currentUserId);
 
             // ── Dropdown options (limited to what this user may see) ──
             var departmentsQuery = _context.Users
@@ -146,6 +259,19 @@ namespace DTIOneLink.Controllers
                 .Select(u => new TaskIndexViewModel.EmployeeOption(u.Id, u.FullName, u.Department, u.Role == "Admin"))
                 .ToListAsync();
 
+            // Office-wide: tasks and overdue tasks per division, counted with
+            // the same rule as the Division filter each card opens.
+            if (isOfficeWide)
+            {
+                var overdueNow = TaskScope.Overdue(TimeZoneHelper.PhilippineNow);
+                foreach (var division in model.Departments)
+                {
+                    var inDivision = scoped.Where(InDivision(division));
+                    model.DivisionSummaries.Add(new TaskIndexViewModel.DivisionSummary(
+                        division, await inDivision.CountAsync(), await inDivision.Where(overdueNow).CountAsync()));
+                }
+            }
+
             // Employee filter: only someone in the list above.
             if (employeeId.HasValue && model.Employees.Any(e => e.Id == employeeId.Value))
             {
@@ -173,13 +299,7 @@ namespace DTIOneLink.Controllers
 
             if (model.Department != null)
             {
-                // Same effective-department rule as the scope above.
-                var division = model.Department;
-                filtered = filtered.Where(t =>
-                    (t.OwningDepartment != null && t.OwningDepartment == division) ||
-                    (t.OwningDepartment == null && t.ParentTask != null && t.ParentTask.OwningDepartment == division) ||
-                    (t.OwningDepartment == null && (t.ParentTask == null || t.ParentTask.OwningDepartment == null) &&
-                        t.Assignments.Any(a => a.User != null && a.User.Department == division)));
+                filtered = filtered.Where(InDivision(model.Department));
             }
 
             if (model.EmployeeId.HasValue)
@@ -192,8 +312,25 @@ namespace DTIOneLink.Controllers
                     (t.ResponsibleAdminUserId.HasValue && t.ResponsibleAdminUserId.Value == empId));
             }
 
-            // Same "today" as TaskWorkflow.IsOverdue, so Overdue here always
-            // matches the Overdue badge shown in the table.
+            // A SuperAdmin Dashboard board column ("View in Task Management"):
+            // the tasks in which somebody's part is in that column, in the
+            // chosen division. WorkBoard is the board's own rule, so the list
+            // holds exactly the tasks behind the cards — including overdue
+            // ones, and whatever the task's overall status is.
+            if (isOfficeWide)
+            {
+                model.Stage = WorkBoard.Stages.FirstOrDefault(
+                    s => string.Equals(s, stage?.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+            if (model.Stage != null)
+            {
+                var cutoff = TimeZoneHelper.PhilippineNow.AddDays(-WorkBoard.CompletedWindowDays);
+                var boardTaskIds = WorkBoard.LiveItems(_context, cutoff)
+                    .InColumn(model.Stage, model.Department)
+                    .Select(a => a.TaskId);
+                filtered = filtered.Where(t => boardTaskIds.Contains(t.Id));
+            }
+
             var today = TimeZoneHelper.PhilippineToday;
             switch (model.Due)
             {
@@ -228,11 +365,15 @@ namespace DTIOneLink.Controllers
             model.StatusCounts["all"] = statusRows.Count;
 
             // ── Status filter (matches the badge shown in the table:
-            //    Overdue overlays any non-completed status) ─────────────
+            //    Overdue overlays any non-completed status). TaskScope holds
+            //    the database form of TaskWorkflow.IsOverdue, so these rows,
+            //    the tile counts above and the dashboard agree — including a
+            //    task due earlier today. ─────────────
+            var now = TimeZoneHelper.PhilippineNow;
             switch (model.Status)
             {
                 case "overdue":
-                    filtered = filtered.Where(t => t.Status != TaskWorkflow.Completed && t.DueDate < today);
+                    filtered = filtered.Where(TaskScope.Overdue(now));
                     break;
                 case "completed":
                     filtered = filtered.Where(t => t.Status == TaskWorkflow.Completed);
@@ -241,7 +382,7 @@ namespace DTIOneLink.Controllers
                     break;
                 default:
                     var wantedStatus = model.Status;
-                    filtered = filtered.Where(t => t.Status == wantedStatus && t.DueDate >= today);
+                    filtered = filtered.Where(t => t.Status == wantedStatus).Where(TaskScope.NotPastDue(now));
                     break;
             }
 
@@ -263,6 +404,7 @@ namespace DTIOneLink.Controllers
                 .Skip((model.Page - 1) * TaskIndexViewModel.PageSize)
                 .Take(TaskIndexViewModel.PageSize)
                 .Include(t => t.Assignee)
+                .Include(t => t.ParentTask) // needed by CanOpenManagementPage
                 .Include(t => t.Assignments).ThenInclude(a => a.User)
                 .Include(t => t.Submissions)
                 // Assignments and Submissions are independent collections.
@@ -271,6 +413,20 @@ namespace DTIOneLink.Controllers
                 .AsSplitQuery()
                 .AsNoTracking() // read-only list
                 .ToListAsync();
+
+            model.ViewOnlyTaskIds = model.Tasks.Where(t => !CanOpenManagementPage(t)).Select(t => t.Id).ToHashSet();
+
+            // Main tasks on this page that already have subtasks: an Admin can't
+            // edit those (Edit sends them back to the details page).
+            var mainIds = model.Tasks.Where(t => t.TaskLevel == TaskLevels.Main).Select(t => t.Id).ToList();
+            if (mainIds.Count > 0)
+            {
+                model.MainTaskIdsWithSubtasks = (await _context.TaskItems
+                    .Where(s => s.ParentTaskId.HasValue && mainIds.Contains(s.ParentTaskId.Value))
+                    .Select(s => s.ParentTaskId!.Value)
+                    .Distinct()
+                    .ToListAsync()).ToHashSet();
+            }
 
             // Subtask count per Department Directive on this page, shown under
             // the assignee ("Assignee · Subtasks: 3"). One small read-only query.
@@ -1299,6 +1455,14 @@ private bool CanReviewSubmission(TaskSubmission submission)
     return string.Equals(effectiveDepartment, department, StringComparison.OrdinalIgnoreCase);
 }
 
+// Whether this viewer may open the task's management page (Edit or
+// MainTaskDetails), using the same checks those pages enforce. A task visible
+// only because it is personally assigned to this Admin fails them, so lists
+// send it to the read-only details page instead. Needs task.ParentTask and
+// task.Assignments (+ .User) loaded.
+private bool CanOpenManagementPage(TaskItem task) =>
+    task.TaskLevel == TaskLevels.Main ? IsWithinMainTaskScope(task) : IsWithinTaskScope(task);
+
 // requiredDepartment, when given, always wins — this is what keeps a
 // subtask's assignee list from ever crossing into a department other than
 // its parent Main Task's, regardless of whether the caller would
@@ -1326,12 +1490,17 @@ private async Task PopulateEmployeesAsync(string? requiredDepartment = null)
 
     var employees = await employeesQuery.OrderBy(u => u.FullName).ToListAsync();
     ViewBag.Employees = new SelectList(employees, "Id", "FullName");
-
-    // Client-side only — lets Create.cshtml narrow visible checkboxes to
-    // one department the instant a Parent Main Task is picked, with no
-    // round trip. Never the authorization boundary: ValidateAssigneeIdsAsync
-    // re-checks server-side regardless of what this dictionary says.
-    ViewBag.EmployeeDepartments = employees.ToDictionary(e => e.Id.ToString(), e => e.Department ?? string.Empty);
+    // Additive, side-channel lookup so the Assignees picker can show each
+    // suggestion's division (office-wide managers see employees from more
+    // than one) without changing the SelectList shape anything else reads.
+    // P9.7B.1: this used to be immediately overwritten below by a second,
+    // string-keyed assignment to the same ViewBag key — Edit.cshtml's only
+    // real consumer of this value casts it to Dictionary<int,string> and
+    // crashed with a RuntimeBinderException the moment the People section
+    // actually rendered any assignee-picker option. The string-keyed
+    // version's own comment claimed a Create.cshtml consumer that does not
+    // exist anywhere in the codebase — dead code, removed.
+    ViewBag.EmployeeDepartments = employees.ToDictionary(u => u.Id, u => u.Department ?? "");
 }
 
 // Populates the server-rendered Responsible Admin dropdown. The client
@@ -1556,6 +1725,16 @@ public async Task<IActionResult> Review(int id)
 
     // Shown dimmed behind the Review dialog, same as Create Task's overlay.
     ViewBag.TaskList = await BuildIndexModelAsync(null, null, null, null, null, null, null, 1);
+
+    // Cycle 4 (2026-11-05): on a resubmission, let the Admin see what they
+    // asked for last time without leaving this modal to dig through the
+    // Activity History timeline. Only "returned" is possible here — the
+    // workflow never lets a completed (approved) assignment resubmit.
+    ViewBag.PreviousReturn = await _context.TaskSubmissions
+        .Where(s => s.TaskAssignmentId == submission.TaskAssignmentId
+            && s.Id != submission.Id && s.Decision == "returned")
+        .OrderByDescending(s => s.DecidedAt)
+        .FirstOrDefaultAsync();
 
     return View(submission);
 }

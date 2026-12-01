@@ -25,6 +25,11 @@
     var viewerId = Context.Session.GetInt32("UserId");
     var isEmployeeView = string.Equals(viewerRole, "Employee", StringComparison.OrdinalIgnoreCase);
 
+    // Set by Views/Tasks/Ledger.cshtml: only the Board or the Timeline, inside
+    // Task Management (its own heading and view links are above this).
+    var ledgerOnly = ViewData["LedgerOnly"] as bool? == true;
+    var showTimeline = ledgerOnly && (ViewData["LedgerView"] as string) == "timeline";
+
     DTIOneLink.Models.TaskAssignment? MyAssignment(DTIOneLink.Models.TaskItem t) =>
         isEmployeeView ? t.Assignments?.FirstOrDefault(a => a.UserId == viewerId) : null;
     // One of the five workflow statuses. Older free-text values ("ongoing",
@@ -63,6 +68,25 @@
 
     var today = TimeZoneHelper.PhilippineToday;
     string DueText(DateTime due) => DTIOneLink.Helpers.DisplayHelpers.DueText(due, today);
+
+    // Page heading: the Admin's division, as in the prototype.
+    var viewerDepartment = Context.Session.GetString("UserDepartment");
+    var pageTitle = isEmployeeView ? "Your Tasks"
+        : string.IsNullOrWhiteSpace(viewerDepartment) ? "Your Division" : viewerDepartment;
+
+    // Short division tag on board cards (a subtask inherits its parent's).
+    var divisionShort = new Dictionary<string, string>
+    {
+        ["Business Development Division"] = "BDD",
+        ["Consumer Protection Division"] = "CPD",
+        ["Financial and Administrative Unit"] = "FAU",
+        ["Office of the Provincial Director"] = "OPD",
+    };
+    string? DivisionOf(DTIOneLink.Models.TaskItem t)
+    {
+        var dept = t.OwningDepartment ?? t.ParentTask?.OwningDepartment;
+        return dept != null && divisionShort.TryGetValue(dept, out var code) ? code : null;
+    }
 
     // ---- Gantt timeline -------------------------------------------------
     // No StartDate on the model, so each bar runs from CreatedAt (stored in
@@ -106,206 +130,399 @@
         .OrderBy(t => IsCompleted(t))
         .ThenBy(t => t.DueDate)
         .ToList();
+
+    // ---- Division Overview + Needs Your Attention ------------------------
+    // Matches the approved variation-p1 prototype's dashboard structure
+    // (admin-dashboard.html's "Division Overview" stat row and "Needs Your
+    // Attention" table), computed from the same already-filtered `tasks`
+    // list the Ledger below uses — no new query, nothing can fall out of
+    // sync with it.
+    var overviewTotal = tasks.Count;
+    var overviewTodo = tasks.Count(t => StatusOf(t) == TaskWorkflow.Pending);
+    var overviewInProgress = tasks.Count(t => StatusOf(t) == TaskWorkflow.InProgress);
+    var overviewAtRisk = tasks.Count(t => !IsCompleted(t) && !IsOverdue(t) && IsAtRisk(t));
+    var overviewOverdue = tasks.Count(IsOverdue);
+
+    bool NeedsAttention(DTIOneLink.Models.TaskItem t) =>
+        IsOverdue(t) || StatusOf(t) == TaskWorkflow.ForReview || StatusOf(t) == TaskWorkflow.ReturnedForCorrection;
+    var attentionCount = tasks.Count(NeedsAttention);
+    var attentionTasks = tasks
+        .Where(NeedsAttention)
+        .OrderByDescending(IsOverdue)
+        .ThenBy(t => t.DueDate)
+        .Take(8)
+        .ToList();
+
+    // ---- Task calendar (dashboard widget) ---------------------------------
+    // P17: upgrades P16.9's "Upcoming deadlines" list into a real
+    // interactive month-grid calendar — same component as Employee's
+    // dashboard (wwwroot/js/task-calendar.js + the shared .ed-cal styles).
+    // Built from this SAME already department/office-wide-scoped `tasks`
+    // list (no new query, no new scoping rule) — every task here has a
+    // real DueDate, so nothing is fabricated. All of the viewer's tasks are
+    // serialized once; the grid itself (client-side) decides what's visible
+    // as the viewer navigates months.
+    var calendarTaskData = tasks
+        .Select(t => new
+        {
+            id = t.Id,
+            // Same parent/subtask split Employee's identical widget uses —
+            // a subtask's calendar entry is labeled under its parent main
+            // task, with its own name on a second line.
+            title = t.ParentTask?.TaskName ?? t.TaskName,
+            subtask = t.ParentTask != null ? t.TaskName : null,
+            due = t.DueDate.ToString("yyyy-MM-dd"),
+            statusLabel = IsOverdue(t) ? "Overdue" : LabelOf(t),
+            overdue = IsOverdue(t),
+            priority = TitleCase(t.Priority),
+            // Same link every Gantt/Kanban/attention row on this exact page
+            // already uses — not the Calendar page's own Main/Edit split,
+            // since this widget lives on the dashboard, not the Calendar.
+            url = Url.Action("Details", "Dashboard", new { id = t.Id })
+        })
+        .ToList();
 }
 
-<div class="dashboard">
+@* Port of visual-prototype/variation-p1-production-dashboard-fusion/
+   admin-dashboard.html: its sections, in its order, in the main column, with
+   the Upcoming Deadlines calendar in a side column (office layout decision,
+   2026-12-01). Narrower screens stack the side column below.
+   Styles: admin-dashboard-p1.css (.a1d). *@
+<div class="a1d @(ledgerOnly ? "a1d--ledger-only" : "")">
 
-    <!-- ============================= CENTER COLUMN ============================= -->
-    <div class="dashboard__center custom-scrollbar">
+    @if (!ledgerOnly)
+    {
+    <div class="a1d-page-head">
+        <h2>@pageTitle</h2>
+        <p>@overviewTotal task@(overviewTotal == 1 ? "" : "s") @(isEmployeeView ? "assigned to you" : "in your division, assigned to you, or under your responsibility").</p>
+    </div>
 
-        <!-- Task Ledger leads: this is what the viewer actually acts on, and
-             it's the pattern both SuperAdmin (Task Board as the hero
-             surface) and Employee (boards first, "My progress" leading the
-             sidebar) already use. Records Overview and Completion Trend —
-             reference, not action — follow it instead of standing in front
-             of it. -->
-        <section class="ledger">
-            <div class="ledger__header">
-                <div class="ledger__title-group">
-                    <span class="material-symbols-outlined">task_alt</span>
-                    <div>
-                        <h3 class="ledger__title">@(isEmployeeView ? "My Tasks" : "Task Ledger")</h3>
-                        <p class="ledger__sub">
-                            @tasks.Count task@(tasks.Count == 1 ? "" : "s") · Click any task to open it.
-                        </p>
-                    </div>
-                </div>
-                <div class="ledger__view-switcher" role="tablist" aria-label="Ledger view">
-                    <button type="button" id="btnGanttView" class="view-switch-btn is-active" role="tab" aria-selected="true">Timeline</button>
-                    <button type="button" id="btnKanbanView" class="view-switch-btn" role="tab" aria-selected="false">Board</button>
-                </div>
+    }
+
+    <div class="a1d-layout @(ledgerOnly ? "a1d-layout--single" : "")">
+    <div class="a1d-main">
+
+    @if (!ledgerOnly)
+    {
+    <section class="a1d-section a1d-overview" aria-labelledby="a1dOverviewTitle">
+        <div class="a1d-overview__head">
+            <h2 id="a1dOverviewTitle">@(isEmployeeView ? "Your Overview" : "Division Overview")</h2>
+            <span class="a1d-sub">Active and recently completed tasks</span>
+        </div>
+        <div class="a1d-kpi-row">
+            <div class="a1d-kpi a1d-kpi--total">
+                <span class="a1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">analytics</span></span>
+                <div><p class="a1d-kpi__value">@overviewTotal</p><p class="a1d-kpi__label">Total tasks</p></div>
             </div>
+            <div class="a1d-kpi a1d-kpi--neutral">
+                <span class="a1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">assignment</span></span>
+                <div><p class="a1d-kpi__value">@overviewTodo</p><p class="a1d-kpi__label">To do</p></div>
+            </div>
+            <div class="a1d-kpi a1d-kpi--neutral">
+                <span class="a1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">autorenew</span></span>
+                <div><p class="a1d-kpi__value">@overviewInProgress</p><p class="a1d-kpi__label">In progress</p></div>
+            </div>
+            <div class="a1d-kpi a1d-kpi--risk">
+                <span class="a1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">warning</span></span>
+                <div><p class="a1d-kpi__value">@overviewAtRisk</p><p class="a1d-kpi__label">At risk</p></div>
+            </div>
+            @* Only Overdue is a link: Tasks/Index has the matching
+               ?status=overdue filter. The Employee view has no such route. *@
+            @if (isEmployeeView)
+            {
+                <div class="a1d-kpi a1d-kpi--overdue">
+                    <span class="a1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">warning</span></span>
+                    <div><p class="a1d-kpi__value">@overviewOverdue</p><p class="a1d-kpi__label">Overdue</p></div>
+                </div>
+            }
+            else
+            {
+                <a class="a1d-kpi a1d-kpi--overdue" href="@Url.Action("Index", "Tasks", new { status = "overdue" })">
+                    <span class="a1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">warning</span></span>
+                    <div><p class="a1d-kpi__value">@overviewOverdue</p><p class="a1d-kpi__label">Overdue</p></div>
+                </a>
+            }
+        </div>
+    </section>
 
-            <!-- Gantt view -->
-            <div id="ganttView" class="ledger__body">
-                @if (!tasks.Any())
+    }
+
+    <section class="a1d-section" aria-label="@(ledgerOnly ? (showTimeline ? "Task timeline" : "Task board") : "Task Ledger")">
+    @if (!ledgerOnly)
+    {
+        <div class="a1d-section__head">
+            <h2 id="a1dLedgerTitle">Task Ledger</h2>
+            <a class="a1d-section__link" href="@(isEmployeeView ? Url.Action("TaskManagement", "Employee") : Url.Action("Index", "Tasks"))">Open full Task Management <span aria-hidden="true">&rarr;</span></a>
+        </div>
+        <div class="a1d-ledger-bar">
+            <div class="ledger__view-switcher" role="tablist" aria-label="Ledger view">
+                <button type="button" id="btnKanbanView" class="view-switch-btn is-active" role="tab" aria-selected="true">Board</button>
+                <button type="button" id="btnGanttView" class="view-switch-btn" role="tab" aria-selected="false">Timeline</button>
+                @if (!isEmployeeView)
                 {
-                    <div class="empty-state">No tasks to display yet.</div>
-                }
-                else
-                {
-                    <div class="gantt-legend" aria-hidden="true">
-                        @foreach (var s in statuses)
-                        {
-                            <span><span class="gantt-legend__swatch tone-@s.Tone"></span>@s.Label</span>
-                        }
-                        <span><span class="gantt-legend__swatch gantt-legend__swatch--overdue"></span>Overdue</span>
-                        <span><span class="gantt-legend__today"></span>Today</span>
-                    </div>
-
-                    <div class="gantt">
-                        <div class="gantt-header">
-                            <div class="gantt-header__row">
-                                <div class="gantt-header__task-col">Task</div>
-                                <div class="gantt-header__months">
-                                    @foreach (var m in months)
-                                    {
-                                        <div class="gantt-header__month" style="flex-grow:@m.Days;">@m.Label</div>
-                                    }
-                                </div>
-                            </div>
-                            <div class="gantt-header__row gantt-header__row--weeks">
-                                <div class="gantt-header__task-col"></div>
-                                <div class="gantt-header__weeks">
-                                    @foreach (var w in weeks)
-                                    {
-                                        <div class="gantt-header__week @(w.IsMonthStart ? "is-month-start" : "")" style="flex-grow:@w.Days;">@w.Label</div>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="gantt-body">
-                            @* Week gridlines (stronger at each month's first week) and
-                               today's line, drawn behind the bars. *@
-                            <div class="gantt-grid" aria-hidden="true">
-                                @foreach (var w in weeks)
-                                {
-                                    <div class="gantt-grid__week @(w.IsMonthStart ? "is-month-start" : "")" style="flex-grow:@w.Days;"></div>
-                                }
-                                <div class="gantt-today" style="left:@todayPct%;"><span>Today</span></div>
-                            </div>
-
-                            <div class="gantt-rows">
-                                @foreach (var task in ganttTasks)
-                                {
-                                    var start = StartOf(task);
-                                    var end = task.DueDate.Date.AddDays(1);
-                                    if (end <= start) end = start.AddDays(1);
-                                    var leftPct = Pct((start - timelineStart).TotalDays / totalDays * 100);
-                                    var widthPct = Pct(Math.Max((end - start).TotalDays / totalDays * 100, 1.5));
-                                    var overdue = IsOverdue(task);
-                                    var progress = ProgressOf(task);
-                                    <div class="gantt-row" data-href="@Url.Action("Details", "Dashboard", new { id = task.Id })"
-                                         role="link" tabindex="0" aria-label="Open @task.TaskName">
-                                        <div class="gantt-row__info">
-                                            <div class="avatar-badge">@Initials(AssigneeName(task))</div>
-                                            <div class="gantt-row__text">
-                                                <p class="gantt-row__name" title="@task.TaskName">@task.TaskName</p>
-                                                <p class="gantt-row__meta">
-                                                    <span>@(AssigneeName(task) ?? "Unassigned")</span>
-                                                    <span class="gantt-row__due @(overdue ? "is-late" : "")">
-                                                        @(IsCompleted(task) ? "Due " + DTIOneLink.Helpers.DisplayHelpers.FormalMonthDay(task.DueDate) : DueText(task.DueDate))
-                                                    </span>
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div class="gantt-row__track">
-                                            <div class="gantt-bar tone-@ToneOf(task) @(overdue ? "is-overdue" : "")"
-                                                 style="left:@leftPct%; width:@widthPct%;"
-                                                 title="@LabelOf(task) · @progress% done · @start.ToString("MMM d") – @DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)">
-                                                <div class="gantt-bar__fill" style="width:@progress%;"></div>
-                                                <span class="gantt-bar__label">@(overdue ? "Overdue" : LabelOf(task)) · @progress%</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                }
-                            </div>
-                        </div>
-                    </div>
-
-                    @* Filled in by dashboard.js — shows 4 tasks per page. *@
-                    <div class="gantt-pager" id="ganttPager" hidden>
-                        <span class="gantt-pager__info" id="ganttPagerInfo"></span>
-                        <div class="gantt-pager__buttons">
-                            <button type="button" class="btn-pill" id="ganttPrev">
-                                <span class="material-symbols-outlined">chevron_left</span> Previous
-                            </button>
-                            <button type="button" class="btn-pill" id="ganttNext">
-                                Next <span class="material-symbols-outlined">chevron_right</span>
-                            </button>
-                        </div>
-                    </div>
+                    <a href="@Url.Action("Index", "Tasks")" class="view-switch-btn" role="tab" aria-selected="false">List</a>
                 }
             </div>
+            <p class="a1d-sub a1d-ledger-bar__hint">@tasks.Count task@(tasks.Count == 1 ? "" : "s") · Click any task to open it.</p>
+        </div>
+    }
+    else
+    {
+        <p class="a1d-sub a1d-ledger-bar__hint">@tasks.Count task@(tasks.Count == 1 ? "" : "s") · Click any task to open it. Completed tasks show for 8 weeks.</p>
+    }
 
-            <!-- Kanban view -->
-            <div id="kanbanView" class="ledger__body is-hidden">
-                <div class="kanban-board">
+        <!-- Gantt view -->
+        <div id="ganttView" class="ledger__body @(showTimeline ? "" : "is-hidden")">
+            @if (!tasks.Any())
+            {
+                <p class="a1d-empty">No tasks to display yet.</p>
+            }
+            else
+            {
+                <div class="gantt-legend" aria-hidden="true">
                     @foreach (var s in statuses)
                     {
-                        var columnTasks = tasks.Where(t => StatusOf(t) == s.Key)
-                            .OrderByDescending(IsOverdue)
-                            .ThenBy(t => t.DueDate)
-                            .ToList();
-                        if (s.Key == TaskWorkflow.Completed)
-                        {
-                            columnTasks = columnTasks.OrderByDescending(t => t.DueDate).ToList(); // most recent first
-                        }
-                        <div class="kanban-column tone-@s.Tone">
-                            <div class="kanban-column__header">
-                                <span class="kanban-column__dot"></span>
-                                <h4 class="kanban-column__title">@s.Label</h4>
-                                <span class="kanban-column__count">@columnTasks.Count</span>
-                            </div>
-                            <div class="kanban-column__cards">
-                                @if (!columnTasks.Any())
+                        <span><span class="gantt-legend__swatch tone-@s.Tone"></span>@s.Label</span>
+                    }
+                    <span><span class="gantt-legend__swatch gantt-legend__swatch--overdue"></span>Overdue</span>
+                    <span><span class="gantt-legend__today"></span>Today</span>
+                </div>
+
+                <div class="gantt">
+                    <div class="gantt-header">
+                        <div class="gantt-header__row">
+                            <div class="gantt-header__task-col">Task</div>
+                            <div class="gantt-header__months">
+                                @foreach (var m in months)
                                 {
-                                    <p class="kanban-column__empty">@s.Empty</p>
-                                }
-                                @foreach (var task in columnTasks)
-                                {
-                                    var overdue = IsOverdue(task);
-                                    var progress = ProgressOf(task);
-                                    var cardModel = new DTIOneLink.Models.TaskCardViewModel
-                                    {
-                                        Url = Url.Action("Details", "Dashboard", new { id = task.Id }) ?? "#",
-                                        IsRealLink = false, // dashboard.js treats every Gantt/Kanban row uniformly via [data-href]
-                                        TaskName = task.TaskName,
-                                        Description = task.Description,
-                                        Priority = string.IsNullOrWhiteSpace(task.Priority) ? null : TitleCase(task.Priority),
-                                        IsOverdue = overdue,
-                                        IsAtRisk = IsAtRisk(task),
-                                        Progress = progress,
-                                        AssigneeInitials = Initials(AssigneeName(task)),
-                                        AssigneeName = AssigneeName(task) ?? "Unassigned",
-                                        DueText = IsCompleted(task) ? "Due " + DTIOneLink.Helpers.DisplayHelpers.FormalMonthDay(task.DueDate) : DueText(task.DueDate)
-                                    };
-                                    <partial name="_TaskCard" model="cardModel" />
+                                    <div class="gantt-header__month" style="flex-grow:@m.Days;">@m.Label</div>
                                 }
                             </div>
                         </div>
-                    }
-                </div>
-            </div>
-        </section>
+                        <div class="gantt-header__row gantt-header__row--weeks">
+                            <div class="gantt-header__task-col"></div>
+                            <div class="gantt-header__weeks">
+                                @foreach (var w in weeks)
+                                {
+                                    <div class="gantt-header__week @(w.IsMonthStart ? "is-month-start" : "")" style="flex-grow:@w.Days;">@w.Label</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
 
-        <!-- Records Overview: retention summary for the records this viewer
-             has logged (RecordsController.Overview). Filled in by
-             records-overview.js; records only notify for disposal here,
-             audits/IPCR are out of scope (DTI's PGS Dashboard). -->
-        <section class="records-overview" id="recordsOverview" aria-label="Records overview">
-            <div class="records-overview__header">
-                <div class="records-overview__title-group">
-                    <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
-                    <div>
-                        <h3 class="records-overview__title">Records Overview</h3>
-                        <p class="records-overview__sub">Retention status of the records you've logged.</p>
+                    <div class="gantt-body">
+                        @* Week gridlines (stronger at each month's first week) and
+                           today's line, drawn behind the bars. *@
+                        <div class="gantt-grid" aria-hidden="true">
+                            @foreach (var w in weeks)
+                            {
+                                <div class="gantt-grid__week @(w.IsMonthStart ? "is-month-start" : "")" style="flex-grow:@w.Days;"></div>
+                            }
+                            <div class="gantt-today" style="left:@todayPct%;"><span>Today</span></div>
+                        </div>
+
+                        <div class="gantt-rows">
+                            @foreach (var task in ganttTasks)
+                            {
+                                var start = StartOf(task);
+                                var end = task.DueDate.Date.AddDays(1);
+                                if (end <= start) end = start.AddDays(1);
+                                var leftPct = Pct((start - timelineStart).TotalDays / totalDays * 100);
+                                var widthPctValue = Math.Max((end - start).TotalDays / totalDays * 100, 1.5);
+                                var widthPct = Pct(widthPctValue);
+                                // A bar this narrow can't fit "Overdue · 100%" (11px bold) without
+                                // the text collapsing to one clipped letter — the inline label is
+                                // the source of the illegible bars a short/near-today task used to
+                                // render as. The full text is never lost: it's always in the bar's
+                                // own title tooltip and in this row's aria-label below, the same
+                                // trade-off the ≤767px phone layout already makes deliberately.
+                                var barLabelFits = widthPctValue >= 7;
+                                var overdue = IsOverdue(task);
+                                var progress = ProgressOf(task);
+                                @* P15.1: an explicit aria-label that restates the row's visible
+                                   text (name/assignee/progress/due-date) in a different order,
+                                   combined with aria-hidden="true" on the visible children, is
+                                   exactly what axe-core's label-content-name-mismatch flags —
+                                   aria-hidden stops double-ANNOUNCEMENT but does nothing about
+                                   the rule, which compares the accessible name against what's
+                                   still visually on screen regardless of aria-hidden. Dropping
+                                   the custom label and exposing the children lets the row's
+                                   default content-derived accessible name (role="link" on a
+                                   focusable element reads its own text) equal exactly what's
+                                   shown — same information a screen reader needs, no mismatch,
+                                   and no separate string to keep in sync by hand. *@
+                                <div class="gantt-row" data-href="@Url.Action("Details", "Dashboard", new { id = task.Id })"
+                                     role="link" tabindex="0">
+                                    <div class="gantt-row__info">
+                                        <div class="avatar-badge">@Initials(AssigneeName(task))</div>
+                                        <div class="gantt-row__text">
+                                            <p class="gantt-row__name" title="@task.TaskName">@task.TaskName</p>
+                                            <p class="gantt-row__meta">
+                                                <span>@(AssigneeName(task) ?? "Unassigned")</span>
+                                                <span class="gantt-row__due @(overdue ? "is-late" : "")">
+                                                    @(IsCompleted(task) ? "Due " + DTIOneLink.Helpers.DisplayHelpers.FormalMonthDay(task.DueDate) : DueText(task.DueDate))
+                                                </span>
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div class="gantt-row__track">
+                                        <div class="gantt-bar tone-@ToneOf(task) @(overdue ? "is-overdue" : "")"
+                                             style="left:@leftPct%; width:@widthPct%;"
+                                             title="@LabelOf(task) · @progress% done · @start.ToString("MMM d") – @DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)"
+                                             aria-hidden="@(barLabelFits ? "false" : "true")">
+                                            <div class="gantt-bar__fill" style="width:@progress%;" aria-hidden="true"></div>
+                                            @if (barLabelFits)
+                                            {
+                                                <span class="gantt-bar__label">@(overdue ? "Overdue" : LabelOf(task)) · @progress%</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
                     </div>
                 </div>
-                <a class="records-overview__link" href="@Url.Action("Index", "Records")">View Records</a>
+
+                @* Filled in by dashboard.js — shows 4 tasks per page. *@
+                <div class="gantt-pager" id="ganttPager" hidden>
+                    <span class="gantt-pager__info" id="ganttPagerInfo"></span>
+                    <div class="gantt-pager__buttons">
+                        <button type="button" class="btn-pill" id="ganttPrev">
+                            <span class="material-symbols-outlined">chevron_left</span> Previous
+                        </button>
+                        <button type="button" class="btn-pill" id="ganttNext">
+                            Next <span class="material-symbols-outlined">chevron_right</span>
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Kanban view (default, as in the prototype) -->
+        <div id="kanbanView" class="ledger__body @(showTimeline ? "is-hidden" : "")">
+            <div class="kanban-board">
+                @foreach (var s in statuses)
+                {
+                    var columnTasks = tasks.Where(t => StatusOf(t) == s.Key)
+                        .OrderByDescending(IsOverdue)
+                        .ThenBy(t => t.DueDate)
+                        .ToList();
+                    if (s.Key == TaskWorkflow.Completed)
+                    {
+                        columnTasks = columnTasks.OrderByDescending(t => t.DueDate).ToList(); // most recent first
+                    }
+                    <div class="kanban-column tone-@s.Tone">
+                        <div class="kanban-column__header">
+                            <h3 class="kanban-column__title">@s.Label</h3>
+                            <span class="kanban-column__count">@columnTasks.Count</span>
+                        </div>
+                        <div class="kanban-column__cards">
+                            @if (!columnTasks.Any())
+                            {
+                                <p class="kanban-column__empty">@s.Empty</p>
+                            }
+                            @foreach (var task in columnTasks)
+                            {
+                                var overdue = IsOverdue(task);
+                                var progress = ProgressOf(task);
+                                var cardModel = new DTIOneLink.Models.TaskCardViewModel
+                                {
+                                    Url = Url.Action("Details", "Dashboard", new { id = task.Id }) ?? "#",
+                                    IsRealLink = false, // dashboard.js treats every Gantt/Kanban row uniformly via [data-href]
+                                    DivisionTag = DivisionOf(task),
+                                    TaskName = task.TaskName,
+                                    Description = task.Description,
+                                    Priority = string.IsNullOrWhiteSpace(task.Priority) ? null : TitleCase(task.Priority),
+                                    IsOverdue = overdue,
+                                    IsAtRisk = IsAtRisk(task),
+                                    Progress = progress,
+                                    AssigneeInitials = Initials(AssigneeName(task)),
+                                    AssigneeName = AssigneeName(task) ?? "Unassigned",
+                                    DueText = IsCompleted(task) ? "Due " + DTIOneLink.Helpers.DisplayHelpers.FormalMonthDay(task.DueDate) : DueText(task.DueDate)
+                                };
+                                <partial name="_TaskCard" model="cardModel" />
+                            }
+                        </div>
+                    </div>
+                }
             </div>
-            <div class="records-overview__cards" id="recordsOverviewCards" aria-busy="true">
+        </div>
+    </section>
+
+    @if (!ledgerOnly)
+    {
+    @* Needs Your Attention: overdue, for-review and returned tasks from the
+       same list the ledger uses. *@
+    <section class="a1d-section" aria-labelledby="a1dAttentionTitle">
+        <div class="a1d-section__head">
+            <h2 id="a1dAttentionTitle">Needs Your Attention</h2>
+            <a class="a1d-section__link" href="@(isEmployeeView ? Url.Action("Index", "Employee") : Url.Action("Index", "Tasks"))">Go to Task Management <span aria-hidden="true">&rarr;</span></a>
+        </div>
+        @if (!attentionTasks.Any())
+        {
+            <p class="a1d-empty">Nothing needs your attention right now. No tasks are overdue, waiting for review or returned.</p>
+        }
+        else
+        {
+            <div class="a1d-table-wrap">
+                <table class="a1d-table">
+                    <thead>
+                        <tr><th>Task</th><th>Assignee</th><th>Status</th><th>Due</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var task in attentionTasks)
+                        {
+                            var overdue = IsOverdue(task);
+                            var href = Url.Action("Details", "Dashboard", new { id = task.Id });
+                            @* The task name is the real link (keyboard and screen
+                               readers); data-href keeps the whole row clickable. *@
+                            <tr class="attention-row" data-href="@href">
+                                <td class="a1d-table__task"><a href="@href">@task.TaskName</a></td>
+                                <td data-label="Assignee">@(AssigneeName(task) ?? "Unassigned")</td>
+                                <td data-label="Status"><span class="a1d-badge a1d-badge--@(overdue ? "overdue" : ToneOf(task))"><span class="a1d-badge__dot" aria-hidden="true"></span>@(overdue ? "Overdue" : LabelOf(task))</span></td>
+                                <td data-label="Due">@(overdue ? DueText(task.DueDate) : DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (attentionCount > attentionTasks.Count)
+            {
+                <p class="a1d-sub a1d-more">Showing @attentionTasks.Count of @attentionCount. See Task Management for the rest.</p>
+            }
+        }
+    </section>
+
+    @* Completion Trend: weekly approved submissions for this viewer's scope
+       (DashboardController.GetCompletionTrend). data-variant="bars" draws the
+       prototype's bar chart from the same data. *@
+    <section class="a1d-section" id="completionTrend" aria-labelledby="a1dTrendTitle">
+        <div class="a1d-section__head">
+            <h2 id="a1dTrendTitle"><span class="material-symbols-outlined a1d-trend-icon" aria-hidden="true">analytics</span> Task Completion Trend</h2>
+            <span class="a1d-sub" id="completionTrendScope">@(isEmployeeView ? "You" : "Your division")</span>
+        </div>
+        <div class="a1d-card">
+            <div class="ct-widget">
+                <div class="ct-chart ct-skeleton" id="completionTrendChart" data-variant="bars" aria-busy="true"></div>
+            </div>
+            <p class="a1d-trend-caption"><span id="completionTrendSub">Tasks completed per week, last 8 weeks.</span></p>
+        </div>
+    </section>
+
+    @* Records Overview (records-overview.js, RecordsController.Overview).
+       Counts follow RecordScope: SuperAdmin office-wide, Admin their division
+       plus their own, Employee their own. Saved masterlists are always the
+       viewer's own. *@
+    <section class="a1d-section" id="recordsOverview" aria-labelledby="a1dRecordsTitle">
+        <div class="a1d-section__head">
+            <h2 id="a1dRecordsTitle">Records Overview</h2>
+            <a class="a1d-section__link" href="@Url.Action("Index", "Records")">View Records <span aria-hidden="true">&rarr;</span></a>
+        </div>
+        <p class="a1d-sub a1d-records-note">@(isEmployeeView ? "Retention status of the records you've logged."
+            : viewerRole == "SuperAdmin" ? "Retention status of records office-wide. Saved masterlists are your own."
+            : "Retention status of your division's records and any you logged. Saved masterlists are your own.")</p>
+        <div class="a1d-overview">
+            <div class="records-overview__cards a1d-kpi-row" id="recordsOverviewCards" aria-busy="true">
                 @for (var i = 0; i < 4; i++)
                 {
                     <div class="ro-card ro-card--skeleton" aria-hidden="true">
@@ -317,26 +534,64 @@
                     </div>
                 }
             </div>
-        </section>
+        </div>
+    </section>
 
-        <!-- Completion Trend: weekly approved-submission count, scoped to this
-             viewer's division (or office-wide/own work, depending on role).
-             Filled in by completion-trend.js
-             (DashboardController.GetCompletionTrend). -->
-        <section class="records-overview" id="completionTrend" aria-label="Completion trend">
-            <div class="records-overview__header">
-                <div class="records-overview__title-group">
-                    <span class="material-symbols-outlined" aria-hidden="true">assessment</span>
-                    <div>
-                        <h3 class="records-overview__title">Completion Trend</h3>
-                        <p class="records-overview__sub" id="completionTrendSub">Tasks completed per week, last 8 weeks.</p>
+    }
+
+    </div><!-- /.a1d-main -->
+
+    @if (!ledgerOnly)
+    {
+    @* Side column. Comes after the main column in the page, so it stacks
+       below it on narrower screens and keeps the same reading order. *@
+    <div class="a1d-side">
+
+    @* Upcoming Deadlines: the established task calendar (task-calendar.js),
+       built from the same division-scoped list. *@
+    <section class="a1d-section" aria-labelledby="a1dDeadlinesTitle">
+        <div class="a1d-section__head">
+            <h2 id="a1dDeadlinesTitle">Upcoming Deadlines</h2>
+            <span class="a1d-sub">Select a date to see the tasks due.</span>
+        </div>
+        <div class="a1d-cal ed-calpanel" id="taskCalendarWidget" data-task-calendar data-cal-enhanced
+             data-today="@today.ToString("yyyy-MM-dd")" data-task-source="adminTaskData">
+            <div class="ed-cal">
+                <div class="ed-cal__row1">
+                    <h3 class="ed-cal__label">Calendar</h3>
+                    <div class="ed-cal__monthnav">
+                        <button type="button" class="ed-cal__nav" data-step="-1" title="Previous month" aria-label="Previous month">
+                            <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                        </button>
+                        <span class="ed-cal__pickers">
+                            <select class="ed-cal__month" aria-label="Month"></select>
+                            <select class="ed-cal__year" aria-label="Year"></select>
+                        </span>
+                        <button type="button" class="ed-cal__nav" data-step="1" title="Next month" aria-label="Next month">
+                            <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                        </button>
                     </div>
                 </div>
-                <span class="ct-widget__scope" id="completionTrendScope">@(isEmployeeView ? "You" : "Your division")</span>
+                <div class="ed-cal__row2">
+                    <button type="button" class="ed-cal__today">Today</button>
+                    <a class="ed-cal__viewlink" href="@Url.Action("Calendar", "Tasks")">View Calendar <span aria-hidden="true">&rarr;</span></a>
+                </div>
+                <h4 class="ed-cal__caption" aria-live="polite">@today.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</h4>
+                <div class="ed-cal__weekdays" aria-hidden="true">
+                    <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+                </div>
+                <div class="ed-cal__grid" role="group" aria-label="Calendar days. Use arrow keys to move between dates."></div>
             </div>
-            <div class="ct-widget">
-                <div class="ct-chart ct-skeleton" id="completionTrendChart" aria-busy="true" aria-label="Completion trend chart"></div>
-            </div>
-        </section>
-    </div>
+            <div class="ed-day-panel" aria-live="polite"></div>
+        </div>
+    </section>
+
+    </div><!-- /.a1d-side -->
+    }
+    </div><!-- /.a1d-layout -->
+
+    @if (!ledgerOnly)
+    {
+        <script type="application/json" id="adminTaskData">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(calendarTaskData))</script>
+    }
 </div>

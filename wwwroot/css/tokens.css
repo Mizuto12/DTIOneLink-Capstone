@@ -11,10 +11,28 @@
    ========================================================== */
 
 :root {
-    --primary:                  #001e65;
-    --primary-container:        #1d357e;
+    /* P1 shared-shell redesign: --primary/--primary-container now carry the
+       verified DTI Corporate Identity Manual brand blue (Main Color
+       Palette #1E4387 / one step darker #2F5597 for hover states) instead
+       of the prior #001e65/#1d357e approximation — matching the selected
+       UI variation's own verified-against-the-manual color source. Only
+       the shared shell (topbar, sidebar active state, skip-link, focus
+       rings, live-refresh banner) reads this token; module pages with
+       their own locally redefined --primary (records.css, reports.css,
+       time-logs.css, admindashboard.css's --dash-* set, etc.) are
+       deliberately left untouched here — that CSS drift is real but
+       belongs to each module's own future redesign phase, not P1. */
+    --primary:                  #1E4387;
+    --primary-container:        #2F5597;
     --primary-fixed-dim:        #b6c4ff;
     --on-primary:               #ffffff;
+    /* DTI logo's accent colors — used only by the shared shell's flag-bar
+       (see .flag-bar in adminlayout.css), never as an ordinary status or
+       semantic color. Sourced from the same DTI Corporate Identity Manual
+       Accent Palette as --primary above. */
+    --dti-red:                  #DF1E25;
+    --dti-yellow:                #FFE500;
+    --flagbar-h:                4px;
     --secondary:                #5c5f61;
     --secondary-fixed:          #e0e3e6;
     --on-secondary-container:   #626567;
@@ -52,7 +70,67 @@
        them onto one shared value would reverse a decision someone made on
        purpose. See the 2026-10-30 cross-role audit for the full picture. */
     --status-completed-bg: #dcf5e4;
-    --status-completed-fg: #16a34a;
+    /* #16a34a on this bg only measured 2.86:1 (axe-core color-contrast,
+       fails even the 3:1 large-text floor). Darkened to the same green
+       family at 5.55:1 against --status-completed-bg; shared by
+       admindashboard.css/employee-dashboard.css/task-card.css/
+       tasks-index.css's Completed badge, tile icon, and toast success
+       accent. */
+    --status-completed-fg: #0b6e2f;
     --status-overdue-bg:   #fee4e2;
     --status-overdue-fg:   #b42318;
+
+    /* High-priority badge color, shared by task-card.css, tasks-index.css,
+       and employeetask.css. Added 2026-11-05: employeetask.css previously
+       rendered "High priority" in orange (its own warning-container token)
+       while every other page used a shade of red — orange reads as
+       "medium"/caution, not "high", so that one was an actual semantic
+       mismatch, not just drift. task-card.css and tasks-index.css already
+       agreed on near-identical reds; this token is their shared value. */
+    --priority-high-bg: #fee4e2;
+    --priority-high-fg: #b42318;
+    /* P9.4: same reasoning as --priority-high-bg above — tasks-index.css and
+       task-card.css each separately hardcoded their own medium/low values
+       (identical to each other, so not an intentional difference, just
+       unconsolidated drift). Centralized here, values unchanged. */
+    --priority-medium-bg: #fef9c3;
+    --priority-medium-fg: #a16207;
+    --priority-low-bg: #dcfce7;
+    --priority-low-fg: #15803d;
+
+    /* Shared corner-radius scale. --radius-full existed independently in
+       4 files (employeetask.css, reports.css, records.css, time-logs.css)
+       at either 9999px or 999px — visually identical but drifted on paper.
+       Centralized here 2026-11-05 following the same var(...,fallback)
+       re-pointing pattern admindashboard.css already uses for --dash-*. */
+    --radius-full: 9999px;
+
+    /* P8: non-color tokens reconciled against the approved prototype's
+       own scale (visual-prototype/variation-p1-production-dashboard-fusion/
+       assets/css/tokens.css --sp-*/--radius-*). Added as NEW shared
+       variables rather than renaming --pad-x/--stack-sm/--gutter-md (which
+       stay as-is — several module files already depend on those exact
+       names) so this is additive, not a breaking rename. Values are a
+       direct carry-over from the prototype; --radius-full above (9999px)
+       is kept rather than changed to the prototype's 999px since both
+       render identically for a fully-rounded pill/circle and changing it
+       would touch 4 files' drifted-but-harmless duplicate for no visual
+       difference. */
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 24px;
+    --sp-6: 32px;
+    --sp-7: 48px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 14px;
+
+    /* Shadow scale — production had no shared elevation tokens before P8;
+       every shadow was a one-off literal per file. Values follow the
+       prototype's own elevation language (soft, cool-toned, low-spread). */
+    --shadow-sm: 0 1px 3px rgba(11, 28, 48, 0.10);
+    --shadow-md: 0 8px 24px rgba(11, 28, 48, 0.14);
+    --shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.18);
 }

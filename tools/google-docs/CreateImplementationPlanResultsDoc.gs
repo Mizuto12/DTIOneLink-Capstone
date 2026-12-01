@@ -71,7 +71,7 @@ var PLAN_CONVERSION =
   'demonstration and ongoing ISO/IEC 25010 survey (currently 7 of 20 targeted ' +
   'respondents), with the remaining respondents, the IT Expert evaluation, and a ' +
   'signed client acceptance decision as the gate before divisions retire their ' +
-  'previous manual tracking methods.';
+  'previous manual tracking methods.'; 
 
 var PLAN_SITE_REQUIREMENTS = [
   'No local server room, UPS, or LAN infrastructure is needed — hosting is fully managed.',

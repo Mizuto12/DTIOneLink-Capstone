@@ -85,7 +85,28 @@
     <link rel="stylesheet" href="~/css/time-logs.css" asp-append-version="true">
 }
 
-<main class="time-logs-page">
+@* P16.6: was <main> — the shared layout already provides the page's one
+   real <main id="main-content">, so this nested one duplicated the main
+   landmark (axe-core landmark-main-is-top-level / landmark-no-duplicate-main),
+   same pre-existing pattern already fixed the same way in Records/Index.cshtml
+   (P10.1.3.1) and Tasks/Checklist.cshtml (P15.3). A <div> keeps the exact
+   same styling (time-logs.css targets .time-logs-page, not the element
+   type) with no visual change. *@
+<div class="time-logs-page">
+
+    <!-- P16.4: page-header/page-title/page-subtitle, matching the convention
+         already established in Reports (P16.3) and Task Management — this
+         page previously had no on-page title at all, relying solely on the
+         sidebar nav's active-item highlight for wayfinding. Subtitle keeps
+         the same "audit trail, not attendance" framing as the code comments
+         above and the Daily Summary note further down, so the page is
+         honest about what it is right from the top. -->
+    <div class="page-header">
+        <div class="page-header-text">
+            <h2 class="page-title">Time Logs</h2>
+            <p class="page-subtitle">Your sign-in and sign-out history, grouped by day — an audit trail, not a certified attendance record.</p>
+        </div>
+    </div>
 
     <div class="time-logs-toolbar">
         @* The From/To boxes stay typeable (mm/dd/yyyy); the calendar buttons
@@ -330,7 +351,7 @@
         }
     }
 
-</main>
+</div>
 
 @section Scripts {
     <script src="~/js/time-logs.js" asp-append-version="true" defer></script>

@@ -1,0 +1,26 @@
+@model IEnumerable<DTIOneLink.Models.TaskItem>
+@* Admin Task Management: Board and Timeline. The ledger itself is the Admin
+   dashboard's, so the two can't drift apart. *@
+@{
+    Layout = "~/Views/Admin/AdminLayout.cshtml";
+    ViewData["Title"] = "Task Management";
+    ViewData["LiveRefresh"] = true; // auto-refresh when data changes (live-refresh.js)
+    ViewData["LedgerOnly"] = true;
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/admindashboard.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/task-card.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/admin-dashboard-p1.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
+}
+
+<div class="tm1 tm1--standalone">
+    <partial name="~/Views/Tasks/_TaskViewHead.cshtml" model='(string)ViewData["LedgerView"]!' />
+</div>
+<partial name="_DashboardContent" model="Model" />
+
+@section Scripts {
+    <script src="~/js/dashboard.js" asp-append-version="true"></script>
+}

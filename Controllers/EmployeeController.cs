@@ -51,6 +51,75 @@ namespace DTIOneLink.Controllers
 
             return View(tasks);
         }
+
+        // GET: /Employee/Calendar?year=&month=
+        // Read-only calendar over real TaskItem.DueDate values only, scoped
+        // by AccessibleTasksQuery — the exact same query /Employee/Index and
+        // /Employee/TaskManagement already use, so a plain Employee only
+        // ever sees their own assigned tasks here, never anyone else's. No
+        // Records retention/disposal dates are shown (see P16.2 report).
+        [HttpGet]
+        public async Task<IActionResult> Calendar(int? year, int? month)
+        {
+            var today = TimeZoneHelper.PhilippineToday;
+            var y = year ?? today.Year;
+            var m = month ?? today.Month;
+            if (m < 1 || m > 12 || y < 2000 || y > 2100)
+            {
+                y = today.Year;
+                m = today.Month;
+            }
+
+            var role = HttpContext.Session.GetString("UserRole");
+            var isElevated = role == "Admin" || role == "Supervisor";
+            var currentUserId = HttpContext.Session.GetInt32("UserId");
+
+            var monthStart = new DateTime(y, m, 1);
+            var monthEnd = monthStart.AddMonths(1);
+
+            var tasks = await AccessibleTasksQuery()
+                .Where(t => t.DueDate >= monthStart && t.DueDate < monthEnd)
+                .AsNoTracking() // read-only calendar
+                .OrderBy(t => t.DueDate)
+                .ToListAsync();
+
+            var model = new CalendarMonthViewModel
+            {
+                Year = y,
+                Month = m,
+                ControllerName = "Employee",
+                ActionName = nameof(Calendar),
+                Events = tasks.Select(t =>
+                {
+                    // A plain Employee sees their own assignment's
+                    // status/progress, same as TaskManagement.cshtml's
+                    // EffectiveStatus — not the aggregate used for an
+                    // elevated (Admin/Supervisor) viewer.
+                    var ownAssignment = t.Assignments.FirstOrDefault(a => a.UserId == currentUserId);
+                    var effectiveStatus = isElevated ? (t.Status ?? "pending") : (ownAssignment?.Status ?? t.Status ?? "pending");
+                    var assignees = t.Assignments.Where(a => a.User != null).Select(a => a.User!.FullName).Distinct().ToList();
+
+                    return new CalendarEventViewModel
+                    {
+                        TaskId = t.Id,
+                        TaskName = t.TaskName,
+                        DueDate = t.DueDate,
+                        Priority = t.Priority,
+                        DisplayStatus = TaskWorkflow.DisplayStatus(effectiveStatus, t.DueDate),
+                        DisplayLabel = TaskWorkflow.DisplayLabel(effectiveStatus, t.DueDate),
+                        AssigneeDisplay = assignees.Count > 1 ? $"{assignees.Count} assignees" : (assignees.FirstOrDefault() ?? "Unassigned"),
+                        // Every task in this list is already one the current
+                        // user is allowed to open (AccessibleTasksQuery), so
+                        // unlike the Tasks-controller version, there's no
+                        // "not clickable" case here.
+                        DetailsUrl = Url.Action("Details", "Employee", new { id = t.Id }),
+                        IsMain = t.TaskLevel == TaskLevels.Main
+                    };
+                }).ToList()
+            };
+
+            return View(model);
+        }
         // GET: /Employee/Details/5
     [HttpGet]
     public async Task<IActionResult> Details(int id)
@@ -370,6 +439,7 @@ if (!TaskWorkflow.CanSubmitProof(status, assignment.Progress))
         ProofFileName = Path.GetFileName(model.ProofFile.FileName),
         ProofStoredFileName = storedFileName,
         Remarks = model.Remarks,
+        Result = string.IsNullOrWhiteSpace(model.Result) ? null : model.Result.Trim(),
         SubmittedAt = DateTime.UtcNow
     };
 
@@ -728,7 +798,7 @@ private IQueryable<TaskItem> AccessibleTasksQuery()
 // POST: /Employee/AddComment
 [HttpPost]
 [ValidateAntiForgeryToken]
-public async Task<IActionResult> AddComment(int taskId, string text)
+public async Task<IActionResult> AddComment(int taskId, string text, string? returnTo = null)
 {
     var task = await GetAccessibleTaskAsync(taskId);
     if (task == null)
@@ -739,7 +809,7 @@ public async Task<IActionResult> AddComment(int taskId, string text)
     if (string.IsNullOrWhiteSpace(text))
     {
         TempData["ErrorMessage"] = "Comment can't be empty.";
-        return RedirectToAction(nameof(Details), new { id = taskId });
+        return BackAfterComment(taskId, returnTo);
     }
     if (text.Trim().Length > 1000)
     {
@@ -747,7 +817,7 @@ public async Task<IActionResult> AddComment(int taskId, string text)
         // The redirect below is a full navigation — without this, the
         // textarea comes back empty and whatever was typed is lost.
         TempData["CommentDraft"] = text;
-        return RedirectToAction(nameof(Details), new { id = taskId });
+        return BackAfterComment(taskId, returnTo);
     }
 
     var userId = HttpContext.Session.GetInt32("UserId");
@@ -797,7 +867,16 @@ public async Task<IActionResult> AddComment(int taskId, string text)
         await _notifications.NotifyOpdTaskCommentedAsync(task.Id, task.TaskName, authorName);
     }
 
-    return RedirectToAction(nameof(Details), new { id = taskId });
+    return BackAfterComment(taskId, returnTo);
 }
+
+// Back to the page the comment was written on. Only these two named pages,
+// never a posted address; each checks the viewer's access again itself.
+private IActionResult BackAfterComment(int taskId, string? returnTo) => returnTo switch
+{
+    "main" => RedirectToAction("MainTaskDetails", "Tasks", new { id = taskId }),
+    "edit" => RedirectToAction("Edit", "Tasks", new { id = taskId }),
+    _ => RedirectToAction(nameof(Details), new { id = taskId })
+};
     }
 }

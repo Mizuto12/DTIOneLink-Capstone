@@ -1,7 +1,7 @@
 // ==========================================================
 // DTI Laguna OneLink — Super Admin Dashboard
-// Division chips on the Task Board: show one division's cards
-// (or all of them) and keep each column's count in step.
+// Division chips on the Task Ledger: show one division's cards
+// (or all of them) and keep each column's count and link in step.
 // Also: pagination for the Overdue Tasks and Employee Workload
 // tables, so a busy office's full list doesn't dump hundreds of
 // rows onto the page at once.
@@ -60,98 +60,129 @@
         };
     }
 
-    // Cards shown per column before "Show N more" — every card stays in the
-    // DOM (just hidden past this count), so the division filter below still
-    // sees and counts every one of them correctly; this only changes how
-    // many render visible at once. Replaces each column's old internal
-    // scrollbar (max-height + overflow-y) entirely: a capped list with one
-    // explicit "show more" action reads as far less scrolling than a tall
-    // column that quietly scrolls on its own past a few cards.
-    var BOARD_CARD_LIMIT = 5;
-
+    // Task Ledger. Each column shows only the first few cards (data-limit) of
+    // the chosen division; "View in Task Management" opens the full list. The
+    // counts and links for every division come from the page (data-views), so
+    // they cover all the work, not just the cards that were sent.
     document.addEventListener("DOMContentLoaded", function () {
         var board = document.getElementById("saBoard");
         if (!board) return;
 
+        var limit = Number(board.dataset.limit) || 3;
+        var grid = board.querySelector(".sa-board");
         var chips = Array.from(board.querySelectorAll(".sa-chip"));
-        var columns = Array.from(board.querySelectorAll(".sa-col"));
-        var currentDivision = "";
+        var emptyBox = document.getElementById("saBoardEmpty");
+        var emptyText = document.getElementById("saBoardEmptyText");
+        var showAll = document.getElementById("saBoardShowAll");
+        var columns = Array.from(board.querySelectorAll(".sa-col")).map(function (col) {
+            var views = {};
+            try { views = JSON.parse(col.dataset.views || "{}"); } catch (e) { views = {}; }
+            return { el: col, views: views, cards: Array.from(col.querySelectorAll(".kanban-card")) };
+        });
+        var STORAGE_KEY = "saBoardDivision";
 
         function apply(division) {
-            currentDivision = division;
+            var chosen = null;
             chips.forEach(function (chip) {
                 var on = chip.dataset.division === division;
                 chip.classList.toggle("is-active", on);
                 chip.setAttribute("aria-pressed", on ? "true" : "false");
+                if (on) chosen = chip;
             });
 
-            columns.forEach(function (col) {
-                var matching = [];
-                col.querySelectorAll(".kanban-card").forEach(function (card) {
-                    if (!division || card.dataset.division === division) {
-                        matching.push(card);
-                    } else {
-                        card.hidden = true;
-                    }
+            var total = 0;
+            columns.forEach(function (column) {
+                var view = column.views[division] || { items: 0, tasks: 0, url: "" };
+                total += view.items;
+
+                var matched = 0;
+                column.cards.forEach(function (card) {
+                    var match = !division || card.dataset.division === division;
+                    if (match) matched++;
+                    card.hidden = !match || matched > limit;
                 });
 
-                var expanded = col.dataset.expanded === "true";
-                var limit = expanded ? matching.length : BOARD_CARD_LIMIT;
-                matching.forEach(function (card, index) {
-                    card.hidden = index >= limit;
-                });
+                var count = column.el.querySelector("[data-count]");
+                if (count) count.textContent = String(view.items);
 
-                var count = col.querySelector("[data-count]");
-                if (count) count.textContent = String(matching.length);
+                var empty = column.el.querySelector(".sa-col__empty");
+                if (empty) empty.hidden = view.items > 0;
 
-                var empty = col.querySelector(".sa-col__empty");
-                if (empty) empty.hidden = matching.length > 0;
-
-                var moreBtn = col.querySelector(".sa-show-more");
-                if (moreBtn) {
-                    var hasOverflow = matching.length > BOARD_CARD_LIMIT;
-                    moreBtn.hidden = !hasOverflow;
-                    if (hasOverflow) {
-                        moreBtn.textContent = expanded
-                            ? "Show less"
-                            : "Show " + (matching.length - BOARD_CARD_LIMIT) + " more";
-                        moreBtn.classList.toggle("is-expanded", expanded);
-                    }
+                var more = column.el.querySelector(".sa-col__more");
+                if (more) {
+                    more.hidden = view.items <= limit;
+                    more.href = view.url;
+                    // The number is of tasks, which is what the list shows.
+                    more.firstChild.textContent =
+                        "View in Task Management (" + view.tasks + (view.tasks === 1 ? " task" : " tasks") + ") ";
                 }
             });
+
+            // Nothing at all for this choice: one message, not five empty columns.
+            if (grid) grid.hidden = total === 0;
+            if (emptyBox) emptyBox.hidden = total !== 0;
+            if (emptyText) {
+                emptyText.textContent = total !== 0 ? ""
+                    : division ? "No work to show for " + (chosen ? chosen.dataset.short : division) + " right now."
+                    : "No work to show yet.";
+            }
+            if (showAll) showAll.hidden = !(total === 0 && division);
 
             // Remember the choice for this tab, so live refreshes keep it.
             try { sessionStorage.setItem(STORAGE_KEY, division); } catch (e) { /* storage blocked */ }
         }
 
-        var STORAGE_KEY = "saBoardDivision";
         chips.forEach(function (chip) {
-            chip.addEventListener("click", function () {
-                // Switching divisions is a new view of each column, not a
-                // continuation of the last one — expanding CPD shouldn't
-                // leave "All divisions" (or any other division) stuck
-                // showing everything too, with no way back to the capped view.
-                columns.forEach(function (col) { col.dataset.expanded = "false"; });
-                apply(chip.dataset.division);
-            });
+            chip.addEventListener("click", function () { apply(chip.dataset.division); });
         });
-
-        columns.forEach(function (col) {
-            var moreBtn = col.querySelector(".sa-show-more");
-            if (!moreBtn) return;
-            moreBtn.addEventListener("click", function () {
-                var wasExpanded = col.dataset.expanded === "true";
-                col.dataset.expanded = wasExpanded ? "false" : "true";
-                apply(currentDivision);
-                if (wasExpanded) {
-                    col.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                }
+        if (showAll) {
+            showAll.addEventListener("click", function () {
+                apply("");
+                if (chips[0]) chips[0].focus(); // the button itself is now hidden
             });
-        });
+        }
 
         var saved = "";
         try { saved = sessionStorage.getItem(STORAGE_KEY) || ""; } catch (e) { /* storage blocked */ }
         apply(saved && chips.some(function (c) { return c.dataset.division === saved; }) ? saved : "");
+    });
+
+    // Needs Attention (office-wide) table: same chip-filter pattern as
+    // Employee Workload below. Every row is in the page; the first
+    // data-limit rows of the chosen division show, so filtering by division
+    // never hides items that simply fell outside the office-wide first rows.
+    document.addEventListener("DOMContentLoaded", function () {
+        var section = document.getElementById("saAttention");
+        if (!section) return;
+        var chips = Array.from(section.querySelectorAll(".sa-chip"));
+        var rows = Array.from(section.querySelectorAll("tbody tr[data-division]"));
+        if (!chips.length || !rows.length) return;
+
+        var limit = Number(section.dataset.limit) || rows.length;
+        var note = document.getElementById("saAttentionNote");
+
+        function apply(division) {
+            chips.forEach(function (chip) {
+                var on = chip.dataset.division === division;
+                chip.classList.toggle("is-active", on);
+                chip.setAttribute("aria-pressed", on ? "true" : "false");
+            });
+            var matched = 0;
+            rows.forEach(function (row) {
+                var match = !division || row.dataset.division === division;
+                if (match) matched++;
+                row.hidden = !match || matched > limit;
+            });
+            if (note) {
+                note.textContent = matched === 0 ? "Nothing needs attention in this division."
+                    : matched > limit ? "Showing " + limit + " of " + matched + " work items."
+                    : "Showing " + matched + (matched === 1 ? " work item." : " work items.");
+            }
+        }
+
+        chips.forEach(function (chip) {
+            chip.addEventListener("click", function () { apply(chip.dataset.division); });
+        });
     });
 
     // Overdue Tasks table: no filter, just paginate the full row list.
@@ -217,7 +248,8 @@
         apply(""); // initial render: all divisions, page 1
     });
 
-    // Collapsed-by-default sections (Overdue Tasks, Employee Workload):
+    // Collapsed-by-default sections (Employee Workload, Overdue Work Items,
+    // Status Distribution):
     // toggling just flips the body's `hidden` attribute, which doesn't touch
     // the row-count-based pagers above — they already ran at DOMContentLoaded
     // regardless of whether their section happened to be visible yet.
@@ -230,8 +262,9 @@
                 var expanded = btn.getAttribute("aria-expanded") === "true";
                 btn.setAttribute("aria-expanded", expanded ? "false" : "true");
                 body.hidden = expanded;
-                var label = btn.getAttribute("data-collapse-label") || "section";
-                btn.setAttribute("aria-label", (expanded ? "Expand " : "Collapse ") + label);
+                // The button's own visible words are its accessible name.
+                var text = btn.querySelector("[data-toggle-text]");
+                if (text) text.textContent = expanded ? btn.dataset.show : btn.dataset.hide;
             });
         });
     });

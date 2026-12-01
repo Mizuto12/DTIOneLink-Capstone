@@ -13,12 +13,60 @@
         (Key: "completed", Label: "Completed", Icon: "check_circle", Css: "tile-completed"),
     };
 
+    string DivisionShort(string? name) => name switch
+    {
+        "Office of the Provincial Director" => "OPD",
+        "Business Development Division" => "BDD",
+        "Consumer Protection Division" => "CPD",
+        "Financial and Administrative Unit" => "FAU",
+        null or "" => "—",
+        _ => name,
+    };
+
     var firstShown = Model.TotalCount == 0 ? 0 : (Model.Page - 1) * DTIOneLink.Models.TaskIndexViewModel.PageSize + 1;
     var lastShown = Math.Min(Model.Page * DTIOneLink.Models.TaskIndexViewModel.PageSize, Model.TotalCount);
 }
 
-<div class="tm-list">
-<!-- ── Workflow indicators: click a tile to show only that status ── -->
+<div class="tm-list tm1">
+<partial name="~/Views/Tasks/_TaskViewHead.cshtml" model='"list"' />
+
+@if (Model.Stage != null)
+{
+    var stageName = DTIOneLink.Services.TaskWorkflow.Pending == Model.Stage ? "To Do"
+        : Model.Stage == DTIOneLink.Services.TaskWorkflow.InProgress ? "In Progress"
+        : Model.Stage == DTIOneLink.Services.TaskWorkflow.ForReview ? "For Review"
+        : Model.Stage == DTIOneLink.Services.TaskWorkflow.ReturnedForCorrection ? "Returned" : "Completed";
+    @* Opened from a dashboard board column: say what is being shown. *@
+    <div class="stage-notice" role="status">
+        <span>Showing tasks where someone's part is <strong>@stageName</strong>@(Model.Department != null ? " in the " + Model.Department : "").
+        @(Model.Stage == DTIOneLink.Services.TaskWorkflow.Completed ? "Only work approved in the last 8 weeks." : "Overdue tasks are included.")
+        The Status column shows each task's overall status.</span>
+        <a asp-controller="Tasks" asp-action="Index">Show all tasks</a>
+    </div>
+}
+
+@* Office-wide: one card per division (superadmin-tasks.html). A card opens
+   that division in the list; clicking it again shows every division. *@
+@if (Model.IsOfficeWide && Model.DivisionSummaries.Any())
+{
+    <nav class="tm1-divisions" aria-label="Tasks by division">
+        @foreach (var summary in Model.DivisionSummaries)
+        {
+            var chosen = Model.Department == summary.Division;
+            var route = Model.RouteValues();
+            if (chosen) { route.Remove("department"); } else { route["department"] = summary.Division; }
+            route.Remove("employeeId");
+            <a class="tm1-division @(chosen ? "is-active" : "")" asp-action="Index" asp-all-route-data="route"
+               aria-current="@(chosen ? "true" : null)">
+                <span class="tm1-division__name">@summary.Division</span>
+                <span class="tm1-division__count"><strong>@summary.Tasks</strong> task@(summary.Tasks == 1 ? "" : "s")</span>
+                <span class="tm1-division__late @(summary.Overdue > 0 ? "is-late" : "")">@(summary.Overdue > 0 ? $"{summary.Overdue} overdue" : "None overdue")</span>
+            </a>
+        }
+    </nav>
+}
+
+<!-- ── Workflow indicators: click a chip to show only that status ── -->
 <nav class="workflow-tiles" aria-label="Filter by workflow status">
     <a class="workflow-tile tile-all @(Model.Status == "all" ? "is-active" : "")"
        asp-action="Index" asp-all-route-data='Model.RouteValues(status: "all")'
@@ -80,6 +128,11 @@
             <input type="hidden" name="status" value="@Model.Status" />
         }
 
+        @if (Model.Stage != null)
+        {
+            <input type="hidden" name="stage" value="@Model.Stage" />
+        }
+
         <!-- The remaining filters from the proposal, always visible -->
         <div class="filter-row">
             <label class="filter-select">
@@ -139,18 +192,22 @@
         <table class="task-table">
             @* Fixed column widths (wide screens) so columns don't shift between pages. *@
             <colgroup>
-                <col class="col-employee" /><col class="col-task" /><col class="col-due" />
+                <col class="col-employee" />@if (Model.IsOfficeWide) { <col class="col-division" /> }<col class="col-task" /><col class="col-due" />
                 <col class="col-progress" /><col class="col-priority" /><col class="col-status" /><col class="col-actions" />
             </colgroup>
             <thead>
                 <tr>
                     <th>Employee</th>
+                    @if (Model.IsOfficeWide)
+                    {
+                        <th class="th-division">Division</th>
+                    }
                     <th>Task Name</th>
                     <th class="th-due">Due Date</th>
                     <th class="th-progress">Task Progress</th>
                     <th class="th-priority">Priority</th>
                     <th class="th-status">Status</th>
-                    <th></th>
+                    <th><span class="sr-only">Actions</span></th>
                 </tr>
             </thead>
             <tbody>
@@ -193,16 +250,27 @@
                         // made clickable only where the old edit icon would have shown, so the
                         // access rule is unchanged.
                         var canOpenForEdit = isOpd || !DTIOneLink.Services.TaskTypes.IsAssignedByOpd(task.TaskType);
-                        var rowHref = task.TaskLevel == "main"
-                            ? Url.Action("MainTaskDetails", "Tasks", new { id = task.Id })
-                            : (canOpenForEdit ? Url.Action("Edit", "Tasks", new { id = task.Id }) : null);
-                        @* role/tabindex/aria-label are each omitted by Razor when their
-                           expression is null (a row with no rowHref isn't clickable at
-                           all, so it must not be keyboard-focusable either). *@
+                        var viewOnly = Model.ViewOnlyTaskIds.Contains(task.Id);
+                        var rowHref = viewOnly
+                            ? Url.Action("Details", "Dashboard", new { id = task.Id })
+                            : task.TaskLevel == "main"
+                                ? Url.Action("MainTaskDetails", "Tasks", new { id = task.Id })
+                                : (canOpenForEdit ? Url.Action("Edit", "Tasks", new { id = task.Id }) : null);
+                        @* role/tabindex are each omitted by Razor when their expression is
+                           null (a row with no rowHref isn't clickable at all, so it must
+                           not be keyboard-focusable either).
+                           P15.3: this row previously also set aria-label="Open {TaskName}".
+                           Per axe-core's label-content-name-mismatch, overriding the
+                           accessible name on a role="link" element that still shows its
+                           own full visible text (employee, due date, progress, priority,
+                           status cells) fails because that visible text isn't part of the
+                           overriding name. Same fix already applied project-wide in
+                           P15.1 (_TaskCard.cshtml, _DashboardContent.cshtml's gantt-row/
+                           attention-row): drop the override and let the row's default
+                           content-derived accessible name stand. *@
                         <tr class="task-row" data-href="@rowHref"
                             role="@(rowHref != null ? "link" : null)"
-                            tabindex="@(rowHref != null ? "0" : null)"
-                            aria-label="@(rowHref != null ? $"Open {task.TaskName}" : null)">
+                            tabindex="@(rowHref != null ? "0" : null)">
                             <td class="td-first">
                                 <div class="employee-cell">
                                     <div class="emp-avatar">@initials</div>
@@ -212,11 +280,20 @@
                                     </div>
                                 </div>
                             </td>
+                            @if (Model.IsOfficeWide)
+                            {
+                                var division = task.OwningDepartment ?? task.ParentTask?.OwningDepartment
+                                    ?? task.Assignments.Select(a => a.User?.Department).FirstOrDefault();
+                                var isWholeOffice = task.TaskType == DTIOneLink.Services.TaskTypes.WholeOffice;
+                                <td class="td-division" data-label="Division">
+                                    <span class="tm1-tag" title="@(isWholeOffice ? "Whole Office" : division)">@(isWholeOffice ? "All" : DivisionShort(division))</span>
+                                </td>
+                            }
                             <td class="td-task" data-label="Task"><span class="td-muted" title="@task.TaskName">@task.TaskName</span></td>
                             <td class="td-due" data-label="Due date"><span class="td-date">@DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)</span></td>
                             <td class="td-progress" data-label="Progress">
                                 <div class="progress-cell">
-                                    <div class="progress-track">
+                                    <div class="progress-track" role="progressbar" aria-valuenow="@progressWidth" aria-valuemin="0" aria-valuemax="100" aria-label="@progressWidth% complete">
                                         <div class="progress-fill @progressBarClass" style="width: @progressWidth%;"></div>
                                     </div>
                                     <span class="progress-pct">@progressWidth%</span>
@@ -226,7 +303,7 @@
                                 <span class="badge @priorityBadgeClass">@task.Priority</span>
                             </td>
                             <td class="td-status" data-label="Status">
-                                <span class="status-badge @statusBadgeClass">@displayLabel</span>
+                                <span class="status-badge @statusBadgeClass"><span class="status-dot" aria-hidden="true"></span>@displayLabel</span>
                                 @if (DTIOneLink.Services.TaskWorkflow.DelayRisk(task.Status, task.Progress, task.CreatedAt, task.DueDate, task.ReviewDueDate) is { } risk)
                                 {
                                     <span class="risk-badge @(risk.AtRisk ? "risk-at-risk" : "risk-on-track")" title="@risk.Reason">
@@ -237,17 +314,33 @@
                                 }
                             </td>
                             <td class="td-last">
-                                @* Edit icon removed — clicking the row opens the task
-                                   (main → details page, subtask → its edit page). *@
+                                @* The row itself still opens the task; these make the
+                                   choices visible (admin-tasks.html). *@
+                                @{
+                                    var detailsHref = !viewOnly && task.TaskLevel == "main"
+                                        ? Url.Action("MainTaskDetails", "Tasks", new { id = task.Id })
+                                        : Url.Action("Details", "Dashboard", new { id = task.Id });
+                                    // TasksController.Edit's own rule: an Admin can't edit a
+                                    // main task the OPD assigned directly or one with subtasks.
+                                    var canEdit = !viewOnly && (task.TaskLevel == "main"
+                                        ? isOpd || (!DTIOneLink.Services.TaskTypes.IsAssignedByOpd(task.TaskType)
+                                                    && !Model.MainTaskIdsWithSubtasks.Contains(task.Id))
+                                        : canOpenForEdit);
+                                }
+                                <a class="tm1-row-btn" href="@detailsHref">Details<span class="sr-only"> of @task.TaskName</span></a>
+                                @if (canEdit)
+                                {
+                                    <a class="tm1-row-btn" href="@Url.Action("Edit", "Tasks", new { id = task.Id })">Edit<span class="sr-only"> @task.TaskName</span></a>
+                                }
                                 @* Raw status, not displayStatus: "Overdue" overlays For Review
                                    on a late task, and a resubmission after Returned for
                                    Correction still has to be reviewable. *@
-                                @if (DTIOneLink.Services.TaskWorkflow.Normalize(task.Status) == DTIOneLink.Services.TaskWorkflow.ForReview)
+                                @if (!viewOnly && DTIOneLink.Services.TaskWorkflow.Normalize(task.Status) == DTIOneLink.Services.TaskWorkflow.ForReview)
                                 {
                                     var pendingSubmission = task.Submissions?.OrderByDescending(s => s.SubmittedAt).FirstOrDefault(s => s.Decision == null);
                                     if (pendingSubmission != null)
                                     {
-                                        <a asp-controller="Tasks" asp-action="Review" asp-route-id="@pendingSubmission.Id" class="review-btn" aria-label="Review submission">
+                                        <a asp-controller="Tasks" asp-action="Review" asp-route-id="@pendingSubmission.Id" class="review-btn tm1-row-btn">
                                             <span class="material-symbols-outlined">fact_check</span>
                                             Review
                                         </a>
@@ -260,7 +353,7 @@
                 else
                 {
                     <tr>
-                        <td colspan="7" class="empty-state">
+                        <td colspan="@(Model.IsOfficeWide ? 8 : 7)" class="empty-state">
                             <div class="empty-state-content">
                                 <span class="material-symbols-outlined empty-icon">assignment</span>
                                 @if (Model.HasActiveFilters)

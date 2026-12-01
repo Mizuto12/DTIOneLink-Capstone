@@ -16,8 +16,26 @@
     // Same initials as the User Management list (e.g. "Bong Palitao" -> "BP").
     var userInitials = DisplayHelpers.GetInitials(sessFullName, Context.Session.GetString("LoginUsername"));
 }
+@* Cycle 12: a keyboard user previously had to tab through the whole topbar
+   and sidebar nav on every single page load to reach the actual content.
+   Visually hidden until focused (see .skip-link in adminlayout.css). *@
+<a class="skip-link" href="#main-content">Skip to main content</a>
+@* P1 shared-shell redesign: persistent brand flag-bar, identical across all
+   three authenticated layouts since this partial is shared by all of them
+   (see adminlayout.css .flag-bar). *@
+<div class="flag-bar" aria-hidden="true">
+    <span class="seg-blue"></span><span class="seg-red"></span><span class="seg-yellow"></span>
+</div>
 <!-- ══════════════ TOPBAR ══════════════ -->
 <header class="topbar">
+    @* P10.1.3.1: no page template defined a level-one heading (axe-core
+       page-has-heading-one). Visually hidden — @ViewData["Title"] is already
+       the visible <title> text (_AppHeadAssets.cshtml); this just gives it a
+       real semantic <h1> too, without a second visible title appearing
+       anywhere. Placed inside this landmark <header>, not before it, so it
+       doesn't itself trip axe-core's region rule (content must be inside a
+       landmark). *@
+    <h1 class="sr-only">@ViewData["Title"]</h1>
     <div class="topbar-left">
         @* Phones and tablets: opens the sidebar as a slide-out menu (adminlayout.js). *@
         <button type="button" class="menu-btn" id="menuBtn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
@@ -32,8 +50,8 @@
         <!-- Notification bell -->
         <div class="notif-wrapper">
             <button class="notif-btn" id="notifBtn" data-user-id="@Context.Session.GetInt32("UserId")" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">
-                <span class="material-symbols-outlined">notifications</span>
-                <span class="notif-badge hidden" id="notifBadge">0</span>
+                <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+                <span class="notif-badge hidden" id="notifBadge" aria-hidden="true">0</span>
             </button>
 
             <div class="notif-panel" id="notifPanel" role="menu" aria-label="Notifications">
@@ -60,15 +78,25 @@
         </div>
 
         <div class="topbar-divider"></div>
-        <div class="topbar-user" id="profileTrigger">
-            <div class="user-info">
-                <span class="user-name">@displayName</span>
+        <div class="topbar-user" id="profileTrigger" tabindex="0" role="button"
+             aria-haspopup="true" aria-expanded="false" aria-label="Account menu for @displayName">
+            <div class="user-info" aria-hidden="true">
+                <span class="user-name" aria-hidden="true">@displayName</span>
             </div>
-            <div class="avatar-wrapper">
+            <div class="avatar-wrapper" aria-hidden="true">
                 <div class="user-avatar">
-                    <span class="avatar-initials">@userInitials</span>
+                    @* P10.1.3.1: aria-hidden alone doesn't satisfy axe-core's
+                       label-content-name-mismatch here — that rule checks
+                       literal visual text, which aria-hidden doesn't change.
+                       The name just above already renders "@displayName";
+                       repeating the initials as a second plain-text node
+                       right after broke the contiguous-match the rule wants
+                       against aria-label "Account menu for @displayName".
+                       CSS-generated content isn't a DOM text node, so it's
+                       outside that check, same visual result. *@
+                    <span class="avatar-initials avatar-initials--generated" aria-hidden="true" data-initials="@userInitials"></span>
                 </div>
-                <span class="material-symbols-outlined profile-chevron">expand_more</span>
+                <span class="material-symbols-outlined profile-chevron" aria-hidden="true">expand_more</span>
             </div>
         </div>
 

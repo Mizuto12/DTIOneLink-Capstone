@@ -194,6 +194,16 @@ if (app.Environment.IsProduction())
     app.UseHttpsRedirection();
 }
 
+// A plain Forbid()/NotFound() (as used throughout the controllers for
+// authorization and missing-resource responses) leaves the response with no
+// body at all - no <title>, no lang, nothing a screen reader or the browser
+// tab can announce. This re-executes the pipeline against a small branded
+// page for any status code that would otherwise go out empty, while the
+// original status code itself is preserved (never turned into a 200).
+// Unconditional (not just Production) since Development/Testing users hit
+// the same bare 403/404 responses today.
+app.UseStatusCodePagesWithReExecute("/Home/StatusCodeError/{0}");
+
 // The server is in Germany (~0.25 s each way from the Philippines), so every
 // file the browser has to re-check costs a round trip. Files linked with
 // asp-append-version carry "?v=<hash>" that changes whenever the file does,

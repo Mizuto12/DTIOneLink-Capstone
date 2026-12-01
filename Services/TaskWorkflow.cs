@@ -84,6 +84,20 @@
             public static bool IsOverdue(string? status, DateTime dueDate) =>
                 Normalize(status) != Completed && EffectiveDueMoment(dueDate) <= TimeZoneHelper.PhilippineNow;
 
+            // Whether a repeating task's current occurrence has actually
+            // reached its due moment — the same EffectiveDueMoment rule
+            // IsOverdue uses, so "ready to generate its next occurrence" and
+            // "overdue" can never disagree. RecurringTaskService previously
+            // compared the raw DueDate against PhilippineToday (date-only),
+            // which meant a task due later in the day (e.g. 3 PM) wasn't
+            // repeated until a full day after it was actually due, while a
+            // task due at exactly midnight — which EffectiveDueMoment treats
+            // as "by the end of that day", same as IsOverdue — was repeated
+            // a full day early. Using PhilippineNow + EffectiveDueMoment
+            // here fixes both.
+            public static bool IsDueForRecurrence(DateTime dueDate, DateTime now) =>
+                EffectiveDueMoment(dueDate) <= now;
+
             // Decision 5: how long a reviewer has to act once proof is
             // submitted, before DelayRisk's review-stage branch (below)
             // considers the review itself overdue.

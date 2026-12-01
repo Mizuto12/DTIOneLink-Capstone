@@ -10,7 +10,7 @@
         document.querySelectorAll(".um-input, .um-select").forEach(function (el) {
             el.addEventListener("focus", function () {
                 var wrap = el.closest(".um-field-group");
-                if (wrap) wrap.style.filter = "drop-shadow(0 0 6px rgba(0,30,101,0.08))";
+                if (wrap) wrap.style.filter = "drop-shadow(0 0 6px rgba(30, 67, 135,0.08))";
             });
             el.addEventListener("blur", function () {
                 var wrap = el.closest(".um-field-group");
@@ -625,8 +625,8 @@
                 var icon = copyBtn.querySelector(".material-symbols-outlined");
                 var showCopied = function () {
                     if (!icon) return;
-                    icon.textContent = "check";
-                    setTimeout(function () { icon.textContent = "content_copy"; }, 1500);
+                    icon.textContent = "check_circle";
+                    setTimeout(function () { icon.textContent = "description"; }, 1500);
                 };
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(password).then(showCopied).catch(function () {

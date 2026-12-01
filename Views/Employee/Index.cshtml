@@ -5,8 +5,8 @@
     ViewData["Title"] = "Dashboard";
     ViewData["LiveRefresh"] = true; // auto-refresh when data changes (live-refresh.js)
 
-    // Employee workspace (Canva pages 1–2): To Do and In Progress boards, a
-    // compact task calendar that expands in place, and "My progress".
+    // Employee dashboard (Variation P1): overview and task calendar, then the
+    // To Do / In Progress task ledger and supporting sections.
     // The task list comes from EmployeeController.Index (only tasks this
     // person is assigned to). On a shared task they see only their own
     // status and progress, never a co-assignee's.
@@ -24,6 +24,11 @@
     bool IsOverdue(DTIOneLink.Models.TaskItem t) => TaskWorkflow.IsOverdue(StatusOf(t), t.DueDate);
     bool IsAtRisk(DTIOneLink.Models.TaskItem t) =>
         TaskWorkflow.DelayRisk(StatusOf(t), ProgressOf(t), t.CreatedAt, t.DueDate, t.ReviewDueDate) is { AtRisk: true };
+    // Same reason text Admin/SuperAdmin's task list already shows (_TaskList.cshtml) —
+    // an employee should see at least as much explanation about their own task as
+    // their reviewer does, not less.
+    string? RiskReasonOf(DTIOneLink.Models.TaskItem t) =>
+        TaskWorkflow.DelayRisk(StatusOf(t), ProgressOf(t), t.CreatedAt, t.DueDate, t.ReviewDueDate)?.Reason;
 
     var statusInfo = new Dictionary<string, (string Label, string Tone)>
     {
@@ -49,13 +54,6 @@
 
     string TitleCase(string? s) => string.IsNullOrWhiteSpace(s) ? "" : char.ToUpper(s.Trim()[0]) + s.Trim().Substring(1).ToLowerInvariant();
 
-    string Initials(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return "?";
-        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => char.IsLetter(p[0])).ToArray();
-        return parts.Length >= 2 ? $"{parts[0][0]}{parts[1][0]}".ToUpper() : name.Substring(0, Math.Min(2, name.Length)).ToUpper();
-    }
-
     string DueText(DateTime due) => DTIOneLink.Helpers.DisplayHelpers.DueText(due, today);
 
     // Boards shown on the dashboard (the full five-status board is Task Management).
@@ -76,44 +74,195 @@
         (Label: "Returned",    Value: tasks.Count(t => StatusOf(t) == TaskWorkflow.ReturnedForCorrection), Tone: "returned"),
         (Label: "Overdue",     Value: tasks.Count(IsOverdue), Tone: "overdue"),
     };
+    // "To do" count — same Pending status the board above groups on; not
+    // already in progressStats (that array only tracked the 4 statuses the
+    // old sidebar panel showed plus Overdue), needed here for the "Your
+    // Overview" KPI row's 4th real count (P1's "To do" tile).
+    var pendingCount = tasks.Count(t => StatusOf(t) == TaskWorkflow.Pending);
 
-    // Calendar data: this employee's active tasks only (completed work isn't
-    // listed by day), with just what the calendar shows.
-    var calendarItems = tasks.Where(t => StatusOf(t) != TaskWorkflow.Completed).Select(t =>
+    // ---- Greeting + Overall progress (reinstated per explicit user request;
+    // previously withheld in P16.10 for sitting app-wide shared-shell /
+    // invented-metric concerns that don't apply to a real, current-data
+    // figure — see P16.10 report's dated addendum). ----
+
+    // Time-aware greeting: same PhilippineNow the rest of the app already
+    // uses for office-local time (TimeZoneHelper), not server/UTC time.
+    string timeGreeting = TimeZoneHelper.PhilippineNow.Hour switch
     {
-        var status = StatusOf(t);
-        var info = statusInfo[status];
-        var assignedUtc = Mine(t)?.AssignedAt ?? t.CreatedAt;
-        return new
+        < 12 => "Good morning",
+        < 18 => "Good afternoon",
+        _ => "Good evening"
+    };
+    var sessionFullName = Context.Session.GetString("FullName");
+    var firstName = string.IsNullOrWhiteSpace(sessionFullName)
+        ? "there"
+        : sessionFullName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+
+    // "Due this week": this viewer's own active (not-yet-completed) tasks
+    // whose real DueDate falls within the next 7 days, same AccessibleTasksQuery
+    // list the boards below already use — no new query.
+    var dueThisWeekCount = tasks.Count(t => StatusOf(t) != TaskWorkflow.Completed
+        && t.DueDate.Date >= today && t.DueDate.Date < today.AddDays(7));
+    // "Awaiting review": the exact same For-Review count already computed
+    // above for the My Progress panel — reused, not recomputed.
+    var awaitingReviewCount = progressStats.First(s => s.Label == "For Review").Value;
+    string TaskWord(int n) => n == 1 ? "task" : "tasks";
+
+    // Overall progress %: a plain average of ProgressOf() (TaskAssignment/
+    // TaskItem.Progress, the same real number each board card's progress
+    // bar already renders) across this viewer's current, not-yet-completed
+    // tasks — not a historical on-time/late score, which this app's data
+    // can't support and isn't attempted here. Completed tasks are excluded
+    // from the average itself (it's "how far along is my open work", not
+    // diluted by work already finished); if every task is Completed, or
+    // there are no tasks at all, this is simply 100% / omitted.
+    var activeTasks = tasks.Where(t => StatusOf(t) != TaskWorkflow.Completed).ToList();
+    int? overallProgressPct = activeTasks.Count > 0
+        ? (int)Math.Round(activeTasks.Average(ProgressOf))
+        : (total > 0 ? 100 : (int?)null);
+
+    // At Risk (Variation P1 section): this viewer's overdue or at-risk tasks,
+    // most urgent first, using the same IsOverdue/DelayRisk rules as the
+    // ledger cards. The dashboard shows the first few; the rest are counted
+    // and linked to Task Management.
+    const int atRiskLimit = 3;
+    var atRiskTasks = tasks.Where(t => IsOverdue(t) || IsAtRisk(t))
+        .OrderByDescending(IsOverdue)
+        .ThenBy(t => t.DueDate)
+        .ToList();
+
+    // ---- Task calendar (dashboard side-rail widget) -----------------------
+    // P17: upgrades P16.9's "Upcoming deadlines" list into a real
+    // interactive month-grid calendar, reusing the already-built (but
+    // previously unwired) compact calendar component from
+    // wwwroot/js/task-calendar.js + the .ed-cal/.ed-day-panel styles in
+    // employee-dashboard.css. Built from this SAME already-scoped `tasks`
+    // list (EmployeeController.Index's own AccessibleTasksQuery — no new
+    // query, no new scoping rule). Every task here has a real DueDate
+    // (TaskItem.DueDate is non-nullable), so nothing is fabricated or
+    // filtered by date range — the grid itself (client-side, in
+    // task-calendar.js) decides what's visible as the viewer navigates
+    // months, same as the full Calendar page's own month grid.
+    var calendarTaskData = tasks
+        .Select(t => new
         {
             id = t.Id,
+            // Same parent/subtask split the pre-P16.9 version of this
+            // widget already used: a subtask's own name goes on the
+            // "subtask" line, so the day panel never mislabels a subtask
+            // as if it were its parent main task.
             title = t.ParentTask?.TaskName ?? t.TaskName,
             subtask = t.ParentTask != null ? t.TaskName : null,
             due = t.DueDate.ToString("yyyy-MM-dd"),
-            assigned = TimeZoneHelper.ToPhilippineTime(assignedUtc).ToString("yyyy-MM-dd"),
-            status = info.Label,
-            tone = IsOverdue(t) ? "overdue" : info.Tone,
+            statusLabel = IsOverdue(t) ? "Overdue" : statusInfo[StatusOf(t)].Label,
             overdue = IsOverdue(t),
             priority = TitleCase(t.Priority),
-            priorityKey = (t.Priority ?? "").Trim().ToLowerInvariant(),
-            progress = ProgressOf(t),
+            // Same route the widget this replaces already used (not
+            // EmployeeController's own Details) — proven working here.
             url = Url.Action("Details", "Dashboard", new { id = t.Id })
-        };
-    }).ToList();
-    var calendarJson = System.Text.Json.JsonSerializer.Serialize(calendarItems);
+        })
+        .ToList();
 }
 
 @section Styles {
-    <link rel="stylesheet" href="~/css/employee-dashboard.css" asp-append-version="true" />
+    @* Employee-only stylesheet. employee-dashboard.css is deliberately not
+       loaded here: the Admin and SuperAdmin dashboards still share it. *@
+    <link rel="stylesheet" href="~/css/employee-dashboard-p1.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/completion-trend.css" asp-append-version="true" />
 }
 
-<div class="ed" id="employeeDashboard" data-today="@today.ToString("yyyy-MM-dd")">
+@* Port of visual-prototype/variation-p1-production-dashboard-fusion/
+   employee-dashboard.html. Order: greeting + Your Overview beside the task
+   calendar, then Task Ledger, At Risk, Records Overview, followed by the two
+   production-only panels (My progress, Completion trend). *@
+<div class="p1d" id="employeeDashboard" data-today="@today.ToString("yyyy-MM-dd")">
 
-    <!-- ── Workspace: boards + calendar preview + my progress ───────── -->
-    <div class="ed-workspace" id="edWorkspace">
+    <div class="p1d-upper">
 
-        <div class="ed-boards">
+        <div class="p1d-main">
+            <div class="p1d-page-head">
+                <h1>@timeGreeting, @firstName</h1>
+                <p>You have @dueThisWeekCount @TaskWord(dueThisWeekCount) due this week and @awaitingReviewCount awaiting review.</p>
+            </div>
+
+            <section class="p1d-overview p1d-overview--primary" aria-labelledby="p1dOverviewTitle">
+                <div class="p1d-overview__head">
+                    <h2 id="p1dOverviewTitle">Your Overview</h2>
+                    <span class="p1d-sub">Updated just now</span>
+                </div>
+                <div class="p1d-kpi-row">
+                    @if (overallProgressPct.HasValue)
+                    {
+                        <div class="p1d-kpi p1d-kpi--total">
+                            <span class="p1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">analytics</span></span>
+                            <div><div class="p1d-kpi__value">@overallProgressPct%</div><div class="p1d-kpi__label">Overall progress</div></div>
+                        </div>
+                    }
+                    @* Each count tile opens Task Management pre-filtered
+                       (employeetask.js initStatusFilterFromQuery). *@
+                    <a class="p1d-kpi p1d-kpi--neutral" asp-controller="Employee" asp-action="TaskManagement" asp-route-status="todo">
+                        <span class="p1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">assignment</span></span>
+                        <div><div class="p1d-kpi__value">@pendingCount</div><div class="p1d-kpi__label">To do</div></div>
+                    </a>
+                    <a class="p1d-kpi p1d-kpi--neutral" asp-controller="Employee" asp-action="TaskManagement" asp-route-status="in-progress">
+                        <span class="p1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">autorenew</span></span>
+                        <div><div class="p1d-kpi__value">@progressStats.First(s => s.Label == "In Progress").Value</div><div class="p1d-kpi__label">In progress</div></div>
+                    </a>
+                    <a class="p1d-kpi p1d-kpi--saved" asp-controller="Employee" asp-action="TaskManagement" asp-route-status="completed">
+                        <span class="p1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">task_alt</span></span>
+                        <div><div class="p1d-kpi__value">@progressStats.First(s => s.Label == "Completed").Value</div><div class="p1d-kpi__label">Completed</div></div>
+                    </a>
+                    <a class="p1d-kpi p1d-kpi--overdue" asp-controller="Employee" asp-action="TaskManagement" asp-route-status="overdue">
+                        <span class="p1d-kpi__icon" aria-hidden="true"><span class="material-symbols-outlined">warning</span></span>
+                        <div><div class="p1d-kpi__value">@progressStats.First(s => s.Tone == "overdue").Value</div><div class="p1d-kpi__label">Overdue</div></div>
+                    </a>
+                </div>
+            </section>
+        </div>
+
+        @* Task calendar (task-calendar.js). data-cal-enhanced switches on the
+           dashboard-only behaviour; Admin/SuperAdmin calendars don't set it. *@
+        <section class="p1d-cal ed-calpanel" aria-labelledby="p1dCalTitle"
+                 id="taskCalendarWidget" data-task-calendar data-cal-enhanced
+                 data-today="@today.ToString("yyyy-MM-dd")" data-task-source="edTaskData">
+
+            <div class="ed-cal">
+                <div class="ed-cal__row1">
+                    <h2 class="ed-cal__label" id="p1dCalTitle">Calendar</h2>
+                    <div class="ed-cal__monthnav">
+                        <button type="button" class="ed-cal__nav" data-step="-1" title="Previous month" aria-label="Previous month">
+                            <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                        </button>
+                        <span class="ed-cal__pickers">
+                            <select class="ed-cal__month" aria-label="Month"></select>
+                            <select class="ed-cal__year" aria-label="Year"></select>
+                        </span>
+                        <button type="button" class="ed-cal__nav" data-step="1" title="Next month" aria-label="Next month">
+                            <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="ed-cal__row2">
+                    <button type="button" class="ed-cal__today">Today</button>
+                    <a class="ed-cal__viewlink" asp-controller="Employee" asp-action="Calendar">View Calendar <span aria-hidden="true">&rarr;</span></a>
+                </div>
+                <h3 class="ed-cal__caption" aria-live="polite">@today.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</h3>
+                <div class="ed-cal__weekdays" aria-hidden="true">
+                    <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+                </div>
+                <div class="ed-cal__grid" role="group" aria-label="Calendar days. Use arrow keys to move between dates."></div>
+            </div>
+
+            <div class="ed-day-panel" aria-live="polite"></div>
+        </section>
+    </div>
+
+    <section class="p1d-section" aria-labelledby="p1dLedgerTitle">
+        <div class="p1d-section__head">
+            <h2 id="p1dLedgerTitle">Task Ledger <span class="p1d-section__note">(preview)</span></h2>
+            <a class="p1d-section__link" asp-controller="Employee" asp-action="TaskManagement">Open full Task Management <span aria-hidden="true">&rarr;</span></a>
+        </div>
+        <div class="p1d-kanban">
             @foreach (var b in boards)
             {
                 var info = statusInfo[b.Key];
@@ -121,217 +270,158 @@
                     .OrderByDescending(IsOverdue)
                     .ThenBy(t => t.DueDate)
                     .ToList();
-                <section class="ed-col ed-tone-@info.Tone" aria-labelledby="edCol-@info.Tone">
-                    <header class="ed-col__head">
-                        <span class="ed-col__dot" aria-hidden="true"></span>
-                        <h2 class="ed-col__title" id="edCol-@info.Tone">@info.Label</h2>
-                        <span class="ed-col__count">@boardTasks.Count</span>
-                    </header>
-                    <div class="ed-col__cards">
-                        @if (!boardTasks.Any())
-                        {
-                            <p class="ed-empty">@b.Empty</p>
-                        }
-                        @foreach (var task in boardTasks)
-                        {
-                            var overdue = IsOverdue(task);
-                            var atRisk = IsAtRisk(task);
-                            var progress = ProgressOf(task);
-                            var division = DivisionOf(task);
-                            var priorityKey = (task.Priority ?? "").Trim().ToLowerInvariant();
-                            <a class="ed-card" href="@Url.Action("Details", "Dashboard", new { id = task.Id })">
-                                <span class="ed-card__tags">
-                                    <span class="ed-card__dot @(overdue ? "is-overdue" : atRisk ? "is-risk" : "")" aria-hidden="true"></span>
-                                    @if (division != null)
-                                    {
-                                        <span class="ed-tag ed-tag--division">@division</span>
-                                    }
-                                    @if (priorityKey is "high" or "medium" or "low")
-                                    {
-                                        <span class="ed-prio ed-prio--@priorityKey">@TitleCase(task.Priority)</span>
-                                    }
-                                    @if (overdue)
-                                    {
-                                        <span class="ed-card__status is-overdue">Overdue</span>
-                                    }
-                                    else if (atRisk)
-                                    {
-                                        <span class="ed-card__status is-risk">At risk</span>
-                                    }
-                                </span>
-                                <span class="ed-card__title">@task.TaskName</span>
-                                <span class="ed-card__progress" title="@progress% done">
-                                    <span class="ed-bar"><span style="width:@progress%;"></span></span>
-                                    <span class="ed-card__pct">@progress%</span>
-                                </span>
-                                <span class="ed-card__foot">
-                                    <span class="ed-person">
-                                        <span class="ed-avatar" aria-hidden="true">@Initials(PersonOf(task))</span>
-                                        <span class="ed-person__name">@(PersonOf(task) ?? "Unassigned")</span>
-                                    </span>
-                                    <span class="ed-due @(overdue ? "is-late" : "")">@DueText(task.DueDate)</span>
-                                </span>
-                            </a>
-                        }
-                    </div>
+                <section class="p1d-kcol" aria-labelledby="p1dCol-@info.Tone">
+                    <h3 class="p1d-kcol__head" id="p1dCol-@info.Tone">@info.Label <span class="p1d-kcol__count">@boardTasks.Count</span></h3>
+                    @if (!boardTasks.Any())
+                    {
+                        <p class="p1d-kcol__empty">@b.Empty</p>
+                    }
+                    @foreach (var task in boardTasks)
+                    {
+                        var overdue = IsOverdue(task);
+                        var atRisk = IsAtRisk(task);
+                        var progress = ProgressOf(task);
+                        var division = DivisionOf(task);
+                        var priorityKey = (task.Priority ?? "").Trim().ToLowerInvariant();
+                        <a class="p1d-kcard" href="@Url.Action("Details", "Dashboard", new { id = task.Id })">
+                            <span class="p1d-kcard__top">
+                                @if (priorityKey is "high" or "medium" or "low")
+                                {
+                                    <span class="p1d-pill p1d-pill--@priorityKey">@TitleCase(task.Priority)</span>
+                                }
+                                @if (division != null)
+                                {
+                                    <span class="p1d-pill" title="@(task.OwningDepartment ?? task.ParentTask?.OwningDepartment)">@division</span>
+                                }
+                                @if (overdue)
+                                {
+                                    <span class="p1d-badge p1d-badge--overdue"><span class="p1d-badge__dot" aria-hidden="true"></span>Overdue</span>
+                                }
+                                else if (atRisk)
+                                {
+                                    <span class="p1d-badge p1d-badge--overdue"><span class="p1d-badge__dot" aria-hidden="true"></span>At risk</span>
+                                }
+                            </span>
+                            <span class="p1d-kcard__title">@task.TaskName</span>
+                            @if (atRisk)
+                            {
+                                <span class="p1d-kcard__reason">@RiskReasonOf(task)</span>
+                            }
+                            <span class="p1d-track" role="progressbar" aria-valuenow="@progress" aria-valuemin="0" aria-valuemax="100" aria-label="@progress% complete"><span style="width:@progress%;"></span></span>
+                            <span class="p1d-kcard__foot">
+                                @* A name appears only when this isn't the viewer's
+                                   own assignment (elevated roles browsing here). *@
+                                <span>@progress% done@(Mine(task) == null ? " · " + (PersonOf(task) ?? "Unassigned") : "")</span>
+                                <span class="p1d-due @(overdue ? "is-late" : "")">@DueText(task.DueDate)</span>
+                            </span>
+                        </a>
+                    }
                 </section>
             }
         </div>
+    </section>
 
-        <div class="ed-rule" aria-hidden="true"></div>
-
-        <aside class="ed-side" aria-label="Progress, calendar, records, and trend">
-            <!-- My progress: leads the sidebar — the number worth checking
-                 first, before the calendar or anything else. -->
-            <section class="ed-progress" aria-labelledby="edProgressTitle">
-                <div class="ed-progress__head">
-                    <span class="ed-progress__badge" aria-hidden="true"><span class="material-symbols-outlined">fact_check</span></span>
-                    <h2 class="ed-progress__title" id="edProgressTitle">My progress</h2>
-                </div>
-                <div class="ed-progress__hero">
-                    <span class="ed-progress__hero-num">@total</span>
-                    <span class="ed-progress__hero-label">task@(total == 1 ? "" : "s") assigned to you</span>
-                </div>
-                <dl class="ed-progress__stats">
-                    @foreach (var s in progressStats.Where(s => s.Tone != "overdue"))
-                    {
-                        <div class="ed-stat ed-tone-@s.Tone">
-                            <dt><span class="ed-stat__dot" aria-hidden="true"></span>@s.Label</dt>
-                            <dd>@s.Value</dd>
-                        </div>
-                    }
-                    @{ var overdueStat = progressStats.First(s => s.Tone == "overdue"); }
-                    <div class="ed-stat ed-stat--overdue">
-                        <dt><span class="material-symbols-outlined" aria-hidden="true">warning</span>@overdueStat.Label</dt>
-                        <dd>@overdueStat.Value</dd>
-                    </div>
-                </dl>
-                <a class="ed-progress__cta" asp-controller="Employee" asp-action="TaskManagement">
-                    Open Task Management
-                    <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-                </a>
-            </section>
-
-            <!-- Task calendar: blue dot = a task due that day; the list under it is
-                 the selected day's To Do tasks (employee-dashboard.js). -->
-            <section class="ed-progress ed-calpanel" aria-labelledby="edCalTitle">
-                <div class="ed-progress__head">
-                    <div>
-                        <span class="ed-progress__badge" aria-hidden="true"><span class="material-symbols-outlined">calendar_today</span></span>
-                        <h2 class="ed-progress__title" id="edCalTitle">Task calendar</h2>
-                    </div>
-                    <button type="button" class="ed-link" id="edCalExpand" aria-controls="edCalendar" aria-expanded="false">
-                        Expand
-                        <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-                    </button>
-                </div>
-                <div class="ed-cal" data-cal="compact">
-                    <div class="ed-cal__head">
-                        <button type="button" class="ed-cal__nav" data-step="-1" aria-label="Previous month">
-                            <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
-                        </button>
-                        <div class="ed-cal__pickers">
-                            <select class="ed-cal__month" aria-label="Month"></select>
-                            <select class="ed-cal__year" aria-label="Year"></select>
-                        </div>
-                        <button type="button" class="ed-cal__nav" data-step="1" aria-label="Next month">
-                            <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
-                        </button>
-                    </div>
-                    <div class="ed-cal__weekdays" aria-hidden="true"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
-                    <div class="ed-cal__grid"></div>
-                    <div class="ed-cal__foot">
-                        <button type="button" class="ed-cal__today">Today</button>
-                    </div>
-                </div>
-                <div class="ed-day-panel" data-panel="compact" aria-live="polite"></div>
-            </section>
-
-            <!-- Records overview: same component already on SuperAdmin's
-                 rail (records-overview.js, RecordsController.Overview),
-                 scoped here to the records this employee has personally
-                 logged — Employee doesn't manage/approve, so it's the same
-                 "own records" scope Admin's own dashboard widget uses. -->
-            <section class="ed-progress" aria-label="Records overview" id="recordsOverview">
-                <div class="ed-progress__head">
-                    <span class="ed-progress__badge" aria-hidden="true"><span class="material-symbols-outlined">folder_open</span></span>
-                    <div>
-                        <h2 class="ed-progress__title">Records overview</h2>
-                        <p class="ed-progress__sub">Records you've logged.</p>
-                    </div>
-                </div>
-                <div class="records-overview__cards" id="recordsOverviewCards" aria-busy="true">
-                    @for (var i = 0; i < 4; i++)
-                    {
-                        <div class="ro-card ro-card--skeleton" aria-hidden="true">
-                            <span class="ro-card__icon skeleton skeleton-circle"></span>
-                            <div>
-                                <span class="skeleton ro-skel-value"></span>
-                                <span class="skeleton ro-skel-label"></span>
-                            </div>
-                        </div>
-                    }
-                </div>
-            </section>
-
-            <!-- Completion Trend: this employee's own weekly approved-submission
-                 count. Filled in by completion-trend.js
-                 (DashboardController.GetCompletionTrend). -->
-            <section class="ed-progress" aria-labelledby="edTrendTitle">
-                <div class="ed-progress__head">
-                    <span class="ed-progress__badge" aria-hidden="true"><span class="material-symbols-outlined">assessment</span></span>
-                    <div>
-                        <h2 class="ed-progress__title" id="edTrendTitle">Completion trend</h2>
-                        <p class="ed-progress__sub" id="completionTrendSub">Tasks you completed per week, last 8 weeks.</p>
-                    </div>
-                </div>
-                <div class="ct-widget">
-                    <div class="ct-chart ct-skeleton" id="completionTrendChart" aria-busy="true" aria-label="Completion trend chart"></div>
-                </div>
-                <span class="visually-hidden" id="completionTrendScope">You</span>
-            </section>
-        </aside>
-    </div>
-
-    <!-- Expanded view (opened with "Expand"): calendar on one half, the
-         selected day's work on the other; shown in place of the layout above. -->
-    <section class="ed-expanded" id="edCalendar" aria-label="Task calendar, expanded" hidden>
-        <div class="ed-expanded__bar">
-            <button type="button" class="ed-btn" id="edCalClose">
-                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-                Back to dashboard
-            </button>
+    <section class="p1d-section" aria-labelledby="p1dRiskTitle">
+        <div class="p1d-section__head">
+            <h2 id="p1dRiskTitle">At Risk</h2>
+            <a class="p1d-section__link" asp-controller="Employee" asp-action="TaskManagement">Go to Task Management <span aria-hidden="true">&rarr;</span></a>
         </div>
-        <div class="ed-expanded__body">
-            <div class="ed-cal ed-cal--large" data-cal="large">
-                <div class="ed-cal__head">
-                    <button type="button" class="ed-cal__nav" data-step="-1" aria-label="Previous month">
-                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
-                    </button>
-                    <div class="ed-cal__pickers">
-                        <select class="ed-cal__month" aria-label="Month"></select>
-                        <select class="ed-cal__year" aria-label="Year"></select>
+        @if (!atRiskTasks.Any())
+        {
+            <p class="p1d-kcol__empty">No tasks are overdue or at risk right now.</p>
+        }
+        @foreach (var task in atRiskTasks.Take(atRiskLimit))
+        {
+            var overdue = IsOverdue(task);
+            var progress = ProgressOf(task);
+            var priorityKey = (task.Priority ?? "").Trim().ToLowerInvariant();
+            <a class="p1d-kcard" href="@Url.Action("Details", "Dashboard", new { id = task.Id })">
+                <span class="p1d-kcard__top">
+                    @if (priorityKey is "high" or "medium" or "low")
+                    {
+                        <span class="p1d-pill p1d-pill--@priorityKey">@TitleCase(task.Priority)</span>
+                    }
+                    <span class="p1d-badge p1d-badge--overdue"><span class="p1d-badge__dot" aria-hidden="true"></span>@(overdue ? "Overdue" : "At risk")</span>
+                </span>
+                <span class="p1d-kcard__title">@task.TaskName</span>
+                <span class="p1d-track p1d-track--short" role="progressbar" aria-valuenow="@progress" aria-valuemin="0" aria-valuemax="100" aria-label="@progress% complete"><span style="width:@progress%;"></span></span>
+                <span class="p1d-kcard__foot">
+                    <span>@(RiskReasonOf(task) ?? $"{progress}% done")</span>
+                    <span class="p1d-due @(overdue ? "is-late" : "")">@DueText(task.DueDate)</span>
+                </span>
+            </a>
+        }
+        @if (atRiskTasks.Count > atRiskLimit)
+        {
+            var more = atRiskTasks.Count - atRiskLimit;
+            <p class="p1d-sub p1d-more">@more more @TaskWord(more) overdue or at risk. See Task Management.</p>
+        }
+    </section>
+
+    @* Records Overview: counts of the records this employee logged
+       (records-overview.js, RecordsController.Overview). *@
+    <section class="p1d-section" id="recordsOverview" aria-labelledby="p1dRecordsTitle">
+        <div class="p1d-section__head">
+            <h2 id="p1dRecordsTitle">Records Overview</h2>
+            <a class="p1d-section__link" asp-controller="Records" asp-action="Index">View Records <span aria-hidden="true">&rarr;</span></a>
+        </div>
+        <div class="p1d-overview">
+            <div class="records-overview__cards p1d-kpi-row" id="recordsOverviewCards" aria-busy="true">
+                @for (var i = 0; i < 4; i++)
+                {
+                    <div class="ro-card ro-card--skeleton" aria-hidden="true">
+                        <span class="ro-card__icon skeleton skeleton-circle"></span>
+                        <div>
+                            <span class="skeleton ro-skel-value"></span>
+                            <span class="skeleton ro-skel-label"></span>
+                        </div>
                     </div>
-                    <button type="button" class="ed-cal__nav" data-step="1" aria-label="Next month">
-                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
-                    </button>
-                </div>
-                <div class="ed-cal__weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
-                <div class="ed-cal__grid"></div>
-                <div class="ed-cal__foot">
-                    <button type="button" class="ed-cal__today">Today</button>
-                </div>
+                }
             </div>
-            <div class="ed-day-panel ed-day-panel--large" data-panel="large" aria-live="polite"></div>
         </div>
     </section>
+
+    @* My progress: the employee's own task counts, including For Review and
+       Returned, which the Overview tiles and ledger don't show. *@
+    <section class="p1d-section" aria-labelledby="p1dProgressTitle">
+        <div class="p1d-section__head">
+            <h2 id="p1dProgressTitle">My progress</h2>
+            <span class="p1d-sub">@total task@(total == 1 ? "" : "s") assigned to you</span>
+        </div>
+        <div class="p1d-overview">
+            <dl class="p1d-strip">
+                @foreach (var s in progressStats)
+                {
+                    <div class="p1d-strip__item">
+                        <dt>@s.Label</dt>
+                        <dd>@s.Value</dd>
+                    </div>
+                }
+            </dl>
+        </div>
+    </section>
+
+    @* Completion trend: this employee's weekly approved submissions
+       (completion-trend.js, DashboardController.GetCompletionTrend). *@
+    <section class="p1d-section" aria-labelledby="p1dTrendTitle">
+        <div class="p1d-section__head">
+            <h2 id="p1dTrendTitle">Completion trend</h2>
+            <span class="p1d-sub" id="completionTrendSub">Tasks you completed per week, last 8 weeks.</span>
+        </div>
+        <div class="p1d-overview p1d-overview--pad">
+            <div class="ct-widget">
+                <div class="ct-chart ct-skeleton" id="completionTrendChart" aria-busy="true" aria-label="Completion trend chart"></div>
+            </div>
+            <span class="visually-hidden" id="completionTrendScope">You</span>
+        </div>
+    </section>
+
 </div>
 
-@* Real task data for the calendar (this employee's tasks only). *@
-<script type="application/json" id="edTaskData">@Html.Raw(calendarJson)</script>
+<script type="application/json" id="edTaskData">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(calendarTaskData))</script>
 
 @section Scripts {
-    <script src="~/js/employee-dashboard.js" asp-append-version="true"></script>
     <script src="~/js/completion-trend.js" asp-append-version="true" defer></script>
     <script src="~/js/records-overview.js" asp-append-version="true" defer></script>
+    <script src="~/js/task-calendar.js" asp-append-version="true" defer></script>
 }

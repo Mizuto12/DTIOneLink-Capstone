@@ -7,102 +7,122 @@
             : "~/Views/Employee/employeelayout.cshtml";
     ViewData["Title"] = "Reports";
     ViewData["LiveRefresh"] = true; // auto-refresh when data changes (live-refresh.js)
+
+    // Wording and summary figures per role. Every figure is counted from the
+    // viewer's own authorized data (ReportsController.Data and Summary).
+    var department = Context.Session.GetString("UserDepartment");
+    var isEmployee = userRole != "Admin" && userRole != "SuperAdmin";
+    var summaryTitle = isEmployee ? "Your Summary" : userRole == "Admin" ? "Division Summary" : "Office-Wide Summary";
+    var summaryScope = isEmployee ? (string.IsNullOrWhiteSpace(department) ? "Your own tasks" : department)
+        : userRole == "Admin" ? $"{department}, plus tasks assigned to you or under your responsibility"
+        : "All divisions";
+    var metrics = new List<(string Key, string Label)> { ("completed", "Completed tasks"), ("active", "Active tasks"), ("overdue", "Overdue now") };
+    if (!isEmployee)
+    {
+        metrics.Add(("atrisk", "At risk"));
+        metrics.Add(("approvals", "Approvals given"));
+    }
+    metrics.Add(("returns", "Returns for correction"));
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/reports.css" asp-append-version="true">
 }
 
-<div class="reports-page">
+@* Layout from the Variation P1 Reports prototypes (employee-reports.html,
+   admin-reports.html, which SuperAdmin shares): heading with the period in
+   words, summary band, one filter row, Active Tasks as cards and the other
+   categories as tables. Rows are drawn by reports.js. *@
+<div class="reports-page rpp1" id="reports-root" data-role="@(isEmployee ? "Employee" : userRole)">
 
-  <!-- Dashboard Style Container -->
-  <div class="reports-card">
+  <div class="rpp1-head">
+    <h2>Reports</h2>
+    <p>
+      <span id="period-summary" aria-live="polite">Showing all activity.</span>
+      <button type="button" class="rpp1-link" id="period-reset" hidden>Show all time</button>
+    </p>
+  </div>
 
-    <!-- Filter & Search Toolbar — one flowing row (search, category,
-         period), Export Data alone pinned to the far right. Previously two
-         separately space-between'd clusters, which left a wide empty gap
-         between "All Categories" and "All Time" at normal desktop widths. -->
-    <div class="toolbar">
-      <div class="search-pill">
-        <span class="material-symbols-outlined search-icon">search</span>
-        <input id="report-search" type="text" placeholder="Search reports or filter by keyword..." aria-label="Search reports">
-      </div>
-
-      <div class="filter-dropdown-wrapper">
-        <button class="filter-btn" id="filterBtn" type="button">
-          <span class="filter-btn-label">Category</span>
-          <span class="filter-btn-value" id="currentFilter">All Categories</span>
-          <span class="material-symbols-outlined">expand_more</span>
-        </button>
-        <div class="filter-dropdown" id="filterDropdown">
-          <button class="filter-option active" data-value="All Categories">All Categories</button>
-          @* Grouped by domain — reports.js reads every .filter-option by class
-             regardless of nesting, so grouping wrappers don't affect it. *@
-          <div class="filter-group" role="group" aria-label="Tasks">
-            <p class="filter-group-label">Tasks</p>
-            <button class="filter-option" data-value="Task History">Task History</button>
-            <button class="filter-option" data-value="Active Tasks">Active Tasks</button>
-            <button class="filter-option" data-value="Completed Tasks">Completed Tasks</button>
-          </div>
-          <div class="filter-group" role="group" aria-label="Records">
-            <p class="filter-group-label">Records</p>
-            <button class="filter-option" data-value="Archived">Archived</button>
-            <button class="filter-option" data-value="Disposed">Disposed</button>
-            <button class="filter-option" data-value="Retained">Retained</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Period filter (reports.js): the server returns only items with
-           activity in the chosen period. Month options are filled in by JS. -->
-      <label class="period-select-wrap">
-        <span class="period-select-label">Period</span>
-        <span class="material-symbols-outlined" aria-hidden="true">calendar_today</span>
-        <select id="period-select" aria-label="Period">
-          <option value="all">All Time</option>
-          @* January–December of the current year, filled in by reports.js. *@
-          <optgroup label="Month" id="period-months"></optgroup>
-          <option value="custom">Custom Dates…</option>
-        </select>
-      </label>
-      <form class="period-custom" id="period-custom" hidden>
-        <label>From <input type="date" id="period-from" required></label>
-        <label>To <input type="date" id="period-to" required></label>
-        <button type="submit" class="period-apply">Apply</button>
-      </form>
-
-      @* Downloads what is listed now as a formatted .xlsx workbook (reports.js + ReportsController.Export). *@
-      <button class="btn-primary" type="button" id="export-btn">
-        <span class="material-symbols-outlined icon-20">download</span>
-        Export Excel
-      </button>
+  <section class="rpp1-overview" aria-labelledby="rpp1-summary-title">
+    <div class="rpp1-overview__head">
+      <h3 id="rpp1-summary-title">@summaryTitle</h3>
+      <span>@summaryScope</span>
     </div>
-
-    <p class="period-summary" id="period-summary" hidden></p>
-
-    <!-- Report List Content -->
-    <div class="report-list" id="report-list" aria-busy="true">
-      <!-- Rows are rendered here by reports.js. Until the data arrives,
-           these placeholders show instead of "No reports yet". -->
-      @for (var i = 0; i < 4; i++)
+    <dl class="rpp1-overview__row rpp1-overview__row--@metrics.Count">
+      @foreach (var metric in metrics)
       {
-        <div class="report-row is-skeleton" aria-hidden="true">
-          <span class="skeleton skeleton-circle"></span>
-          <div class="item-info">
-            <span class="skeleton skeleton-title"></span>
-            <span class="skeleton skeleton-short"></span>
-          </div>
+        <div class="rpp1-overview__item">
+          <dt>@metric.Label</dt>
+          <dd data-metric="@metric.Key">–</dd>
         </div>
       }
-    </div>
+    </dl>
+    <p class="rpp1-overview__note">
+      Covers the chosen period; search and category only change the lists below.
+      Task counts show each task’s status today.
+      @(isEmployee ? "Returns count each time your work was sent back."
+          : "Approvals and returns count review decisions, not tasks: a shared task can have several, and approvals include submissions that needed no review.")
+    </p>
+  </section>
 
-    <!-- Footer Pagination -->
-    <div class="pagination-footer">
-      <span class="pagination-status" id="pagination-status">Loading reports...</span>
-      <div class="pagination-controls" id="pagination-controls"></div>
+  <div class="rpp1-toolbar">
+    <input type="search" id="report-search" class="rpp1-input rpp1-search" aria-label="Search reports" autocomplete="off"
+           placeholder="@(isEmployee ? "Search your activity..." : "Search reports...")">
+
+    <select id="category-select" class="rpp1-input" aria-label="Filter by category">
+      <option value="All Categories">All Categories</option>
+      <optgroup label="Tasks">
+        <option value="Task History">@(isEmployee ? "My Activity" : "Task History")</option>
+        <option value="Active Tasks">Active Tasks</option>
+        <option value="Completed Tasks">Completed Tasks</option>
+      </optgroup>
+      <optgroup label="Records">
+        <option value="Retained">Retained</option>
+        <option value="Archived">Archived</option>
+        <option value="Disposed">Disposed</option>
+      </optgroup>
+    </select>
+
+    @* The server returns only items with activity in the chosen period.
+       Month options are filled in by reports.js. *@
+    <select id="period-select" class="rpp1-input" aria-label="Filter by date range">
+      <option value="all">All Time</option>
+      <option value="last-30">Last 30 Days</option>
+      <optgroup label="Month" id="period-months"></optgroup>
+      <option value="custom">Custom Dates…</option>
+    </select>
+
+    @* Downloads the listed category/search/period as a formatted .xlsx
+       workbook (ReportsController.Export, Services/ReportsExcel.cs). *@
+    <button class="rpp1-btn" type="button" id="export-btn">
+      <span class="material-symbols-outlined" aria-hidden="true">download</span>Export Excel
+    </button>
+    <button class="rpp1-link" type="button" id="filters-clear" hidden>Clear filters</button>
+  </div>
+
+  <form class="rpp1-custom" id="period-custom" hidden>
+    <label>From <input type="date" id="period-from" class="rpp1-input" required></label>
+    <label>To <input type="date" id="period-to" class="rpp1-input" required></label>
+    <button type="submit" class="rpp1-btn rpp1-btn--primary">Apply</button>
+  </form>
+
+  <p class="rpp1-note" id="history-note" hidden></p>
+
+  <div class="rpp1-list" id="report-list" aria-busy="true">
+    @* Rendered by reports.js. Until the data arrives, these placeholders
+       show instead of an empty message. *@
+    <div class="rpp1-skeleton" aria-hidden="true">
+      @for (var i = 0; i < 4; i++)
+      {
+        <div class="rpp1-skeleton__row"><span class="skeleton"></span><span class="skeleton"></span></div>
+      }
     </div>
   </div>
 
+  <div class="rpp1-pager">
+    <p class="rpp1-pager__status" id="pagination-status" role="status">Loading reports...</p>
+    <nav class="rpp1-pager__controls" id="pagination-controls" aria-label="Report pages"></nav>
+  </div>
 </div>
 
 @section Scripts {

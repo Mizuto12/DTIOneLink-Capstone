@@ -24,6 +24,16 @@
 
         var highlightIndex = -1;
         var visibleMatches = [];
+        // Optional line below the field saying who is selected.
+        var summaryEl = root.parentElement ? root.parentElement.querySelector('[data-chip-summary]') : null;
+
+        function renderSummary() {
+            if (!summaryEl) return;
+            var n = selectedIds.length;
+            summaryEl.textContent = n === 0 ? 'No one selected yet.'
+                : n === 1 ? '1 Admin selected. They get their own assignment.'
+                : n + ' Admins selected. Each gets their own assignment.';
+        }
 
         function byId(id) {
             for (var i = 0; i < allOptions.length; i++) {
@@ -46,6 +56,13 @@
                 label.textContent = opt.name;
                 chip.appendChild(label);
 
+                if (opt.department) {
+                    var division = document.createElement('span');
+                    division.className = 'chip-division';
+                    division.textContent = opt.department;
+                    chip.appendChild(division);
+                }
+
                 var remove = document.createElement('button');
                 remove.type = 'button';
                 remove.className = 'chip-remove';
@@ -62,6 +79,7 @@
 
                 chipsWrap.appendChild(chip);
             });
+            renderSummary();
         }
 
         function addChip(id) {
@@ -179,7 +197,14 @@
                     addChip(visibleMatches[highlightIndex].id);
                 }
             } else if (evt.key === 'Escape') {
-                closeSuggestions();
+                // Close only the suggestions. Without preventDefault the same
+                // key press also closes the dialog this field sits in
+                // (Create Task), throwing away the half-filled form.
+                if (!suggestionsEl.hidden) {
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    closeSuggestions();
+                }
             } else if (evt.key === 'Backspace' && textInput.value === '' && selectedIds.length > 0) {
                 removeChip(selectedIds[selectedIds.length - 1]);
             } else if (evt.key === ',') {

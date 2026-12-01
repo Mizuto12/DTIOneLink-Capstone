@@ -41,18 +41,43 @@ namespace DTIOneLink.Services
             }
         }
 
+        // Which repeating Main Tasks have actually reached their due moment
+        // right now. Split out from RunAsync so this — the part that was
+        // actually wrong before this fix — can be exercised directly in a
+        // test against a real (in-memory) AppDbContext, without needing to
+        // drive the whole hosted-service/IServiceScopeFactory machinery.
+        //
+        // EffectiveDueMoment(DueDate) is always >= DueDate, so DueDate <=
+        // now is a safe (never-too-narrow) SQL-level prefilter; the exact,
+        // time-aware check happens in memory just below, against the same
+        // rule IsOverdue uses, so this and the overdue display can never
+        // disagree about whether a task's due moment has passed.
+        public static async Task<List<int>> GetDueTaskIdsAsync(AppDbContext db, DateTime now, CancellationToken stoppingToken = default)
+        {
+            var candidates = await db.TaskItems
+                .Where(t => t.TaskLevel == TaskLevels.Main && t.Recurrence != null && t.DueDate <= now)
+                .Select(t => new { t.Id, t.DueDate })
+                .ToListAsync(stoppingToken);
+            return candidates
+                .Where(t => TaskWorkflow.IsDueForRecurrence(t.DueDate, now))
+                .Select(t => t.Id)
+                .ToList();
+        }
+
         private async Task RunAsync(CancellationToken stoppingToken)
         {
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            // Same "today" as TaskWorkflow.IsOverdue.
+            // today (date-only) still feeds NextDueDate's skip-ahead loop
+            // below, which already preserves time-of-day correctly on its
+            // own. now (date+time) is what decides whether a task's current
+            // occurrence has actually reached its due moment — see
+            // TaskWorkflow.IsDueForRecurrence.
             var today = TimeZoneHelper.PhilippineToday;
+            var now = TimeZoneHelper.PhilippineNow;
 
-            var dueIds = await db.TaskItems
-                .Where(t => t.TaskLevel == TaskLevels.Main && t.Recurrence != null && t.DueDate <= today)
-                .Select(t => t.Id)
-                .ToListAsync(stoppingToken);
+            var dueIds = await GetDueTaskIdsAsync(db, now, stoppingToken);
 
             foreach (var id in dueIds)
             {

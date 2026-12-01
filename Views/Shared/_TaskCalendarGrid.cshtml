@@ -1,0 +1,159 @@
+@model DTIOneLink.Models.CalendarMonthViewModel
+@{
+    // Read-only task-deadline calendar. Every event on this page comes from
+    // a real TaskItem.DueDate (see CalendarEventViewModel) — there is
+    // nothing here to fabricate, edit, or drag-and-drop; clicking an event
+    // only navigates to that task's own real details/edit page.
+    var monthStart = Model.MonthStart;
+    var daysInMonth = DateTime.DaysInMonth(Model.Year, Model.Month);
+    // Sunday-first grid, matching the rest of the app's date pickers.
+    var leadingBlanks = (int)monthStart.DayOfWeek;
+    var totalCells = leadingBlanks + daysInMonth;
+    var trailingBlanks = (7 - (totalCells % 7)) % 7;
+    var totalWeeks = (totalCells + trailingBlanks) / 7;
+
+    var today = DTIOneLink.Services.TimeZoneHelper.PhilippineToday;
+
+    var eventsByDay = Model.Events
+        .GroupBy(e => e.DueDate.Day)
+        .ToDictionary(g => g.Key, g => g.OrderBy(e => e.DueDate).ToList());
+
+    var prevMonth = monthStart.AddMonths(-1);
+    var nextMonth = monthStart.AddMonths(1);
+
+    string PriorityDotClass(string? priority) => (priority ?? "medium").Trim().ToLowerInvariant() switch
+    {
+        "high" => "cal-dot-high",
+        "low" => "cal-dot-low",
+        _ => "cal-dot-medium"
+    };
+
+    // Same displayStatus -> CSS class mapping Views/Tasks/_TaskList.cshtml
+    // already uses, so an event's badge reuses the exact same colors as
+    // every other task-status badge in the app, not a new palette.
+    string StatusBadgeClass(string displayStatus) => displayStatus switch
+    {
+        "in-progress" => "status-progress",
+        "for-review" => "status-progress",
+        "returned-for-correction" => "status-returned",
+        "completed" => "status-complete",
+        "overdue" => "status-overdue",
+        _ => "status-pending"
+    };
+}
+
+<div class="calendar-page">
+    <div class="calendar-toolbar">
+        <div class="calendar-nav">
+            <a class="calendar-nav-btn" title="Previous month"
+               href="@Url.Action(Model.ActionName, Model.ControllerName, new { year = prevMonth.Year, month = prevMonth.Month })">
+                <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                <span class="sr-only">Previous month</span>
+            </a>
+            <a class="calendar-nav-btn calendar-today-btn"
+               href="@Url.Action(Model.ActionName, Model.ControllerName, new { year = today.Year, month = today.Month })">Today</a>
+            <a class="calendar-nav-btn" title="Next month"
+               href="@Url.Action(Model.ActionName, Model.ControllerName, new { year = nextMonth.Year, month = nextMonth.Month })">
+                <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                <span class="sr-only">Next month</span>
+            </a>
+            <h2 class="calendar-period-label">@Model.MonthLabel</h2>
+        </div>
+
+        <div class="calendar-view-switcher" role="tablist" aria-label="Calendar view">
+            <button type="button" class="calendar-view-btn active" data-view="month" role="tab" aria-selected="true">Month</button>
+            <button type="button" class="calendar-view-btn" data-view="agenda" role="tab" aria-selected="false">Agenda</button>
+        </div>
+    </div>
+
+    <div class="calendar-legend" aria-hidden="true">
+        <span class="calendar-legend-item"><span class="cal-dot cal-dot-high"></span>High priority</span>
+        <span class="calendar-legend-item"><span class="cal-dot cal-dot-medium"></span>Medium priority</span>
+        <span class="calendar-legend-item"><span class="cal-dot cal-dot-low"></span>Low priority</span>
+    </div>
+
+    @if (Model.Events.Count == 0)
+    {
+        <div class="calendar-empty-state" data-view-panel="month">
+            <span class="material-symbols-outlined" aria-hidden="true">event_busy</span>
+            <p>No task deadlines fall in @Model.MonthLabel.</p>
+        </div>
+    }
+    else
+    {
+        <!-- ══════════ MONTH VIEW ══════════ -->
+        <div class="calendar-month-grid" data-view-panel="month">
+            <div class="calendar-weekday-row">
+                @foreach (var wd in new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" })
+                {
+                    <div class="calendar-weekday">@wd</div>
+                }
+            </div>
+
+            @for (var w = 0; w < totalWeeks; w++)
+            {
+                <div class="calendar-week-row">
+                    @for (var d = 0; d < 7; d++)
+                    {
+                        var cellIndex = w * 7 + d;
+                        var dayNumber = cellIndex - leadingBlanks + 1;
+                        var isInMonth = dayNumber >= 1 && dayNumber <= daysInMonth;
+                        var isToday = isInMonth && today.Year == Model.Year && today.Month == Model.Month && today.Day == dayNumber;
+                        var dayEvents = isInMonth && eventsByDay.ContainsKey(dayNumber) ? eventsByDay[dayNumber] : new List<DTIOneLink.Models.CalendarEventViewModel>();
+                        const int maxShown = 3;
+
+                        <div class="calendar-day-cell @(isInMonth ? "" : "calendar-day-outside") @(isToday ? "calendar-day-today" : "")">
+                            @if (isInMonth)
+                            {
+                                <span class="calendar-day-number">@dayNumber</span>
+                                <div class="calendar-day-events">
+                                    @foreach (var ev in dayEvents.Take(maxShown))
+                                    {
+                                        if (ev.DetailsUrl != null)
+                                        {
+                                            <div class="calendar-event" data-href="@ev.DetailsUrl" role="link" tabindex="0" title="@ev.TaskName — @ev.DisplayLabel">
+                                                <span class="cal-dot @PriorityDotClass(ev.Priority)" aria-hidden="true"></span>
+                                                <span class="calendar-event-name">@ev.TaskName</span>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="calendar-event calendar-event-noclick" title="@ev.TaskName — @ev.DisplayLabel">
+                                                <span class="cal-dot @PriorityDotClass(ev.Priority)" aria-hidden="true"></span>
+                                                <span class="calendar-event-name">@ev.TaskName</span>
+                                            </div>
+                                        }
+                                    }
+                                    @if (dayEvents.Count > maxShown)
+                                    {
+                                        <div class="calendar-event-more">+@(dayEvents.Count - maxShown) more</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- ══════════ AGENDA (LIST) VIEW ══════════ -->
+        <div class="calendar-agenda" data-view-panel="agenda" hidden>
+            @foreach (var dayGroup in Model.Events.OrderBy(e => e.DueDate).GroupBy(e => e.DueDate.Date))
+            {
+                <div class="calendar-agenda-day">
+                    <div class="calendar-agenda-date">@dayGroup.Key.ToString("dddd, MMMM d, yyyy")</div>
+                    @foreach (var ev in dayGroup)
+                    {
+                        <div class="calendar-agenda-row @(ev.DetailsUrl == null ? "calendar-event-noclick" : "")"
+                             data-href="@ev.DetailsUrl" role="@(ev.DetailsUrl != null ? "link" : null)" tabindex="@(ev.DetailsUrl != null ? "0" : null)">
+                            <span class="cal-dot @PriorityDotClass(ev.Priority)" aria-hidden="true"></span>
+                            <span class="calendar-agenda-name">@ev.TaskName</span>
+                            <span class="calendar-agenda-assignee">@ev.AssigneeDisplay</span>
+                            <span class="status-badge @StatusBadgeClass(ev.DisplayStatus)">@ev.DisplayLabel</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>

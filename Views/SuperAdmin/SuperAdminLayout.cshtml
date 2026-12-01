@@ -2,8 +2,12 @@
 @{
     Layout = null;
     var current = ViewContext.RouteData.Values["controller"]?.ToString();
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
     bool IsActive(string c) =>
         string.Equals(current, c, StringComparison.OrdinalIgnoreCase);
+    bool IsActiveAction(string c, string a) =>
+        IsActive(c) && string.Equals(currentAction, a, StringComparison.OrdinalIgnoreCase);
+    bool IsFileBrowser = IsActive("Records") && string.Equals(currentAction, "FileBrowser", StringComparison.OrdinalIgnoreCase);
 }
 @{
     var sessRole = Context.Session.GetString("UserRole");
@@ -15,6 +19,7 @@
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body data-live-refresh="@(ViewData["LiveRefresh"] is true ? "" : null)">
+    @await Html.PartialAsync("_ToastHost")
 
     @await Html.PartialAsync("_AppTopbar")
 
@@ -28,28 +33,33 @@
         <nav class="sidebar-nav">
 
             <a asp-controller="Dashboard" asp-action="SuperAdminDashboard"
-               class="nav-item @(IsActive("Dashboard") ? "active" : "")">
+               class="nav-item @(IsActive("Dashboard") && !IsActiveAction("Dashboard", "Details") ? "active" : "")">
                 <span class="material-symbols-outlined">dashboard</span>
                 <span>Dashboard</span>
             </a>
               @if (RolePermissions.Has(sessRole, Permissions.ManageOfficeWideTasks))
             {
              <a asp-controller="Tasks" asp-action="Index"
-               class="nav-item @(IsActive("Tasks") ? "active" : "")">
+               class="nav-item @((IsActive("Tasks") && !IsActiveAction("Tasks", "Calendar")) || IsActiveAction("Dashboard", "Details") ? "active" : "")">
                 <span class="material-symbols-outlined">assignment</span>
                 <span>Task Management</span>
             </a>
+             @* Calendar (Tasks/Calendar) is not its own module — it's
+                dropped from the sidebar (P16.9) and reached instead from the
+                Dashboard's "Upcoming Deadlines" widget ("View full
+                calendar") and from Task Management's own view switcher
+                (Views/Tasks/_TaskList.cshtml). The page itself and its
+                controller action are unchanged. *@
             }
-            @* RecordsController allows SuperAdmin; each user sees only the records they logged. *@
+            @* RecordsController allows SuperAdmin; as the approver (ApproveRecords),
+               SuperAdmin sees every record office-wide, not just their own — see
+               RecordsController.VisibilityClause. *@
+            @* Digital Locker is now a tab inside Records Management, not a
+               separate nav destination — see Views/Records/Index.cshtml. *@
             <a asp-controller="Records" asp-action="Index"
                class="nav-item @(IsActive("Records") ? "active" : "")">
                 <span class="material-symbols-outlined">folder_open</span>
                 <span>Records Management</span>
-            </a>
-            <a asp-controller="UserManagement" asp-action="Index"
-               class="nav-item @(IsActive("UserManagement") ? "active" : "")">
-                <span class="material-symbols-outlined">group</span>
-                <span>User Management</span>
             </a>
             @if (RolePermissions.Has(sessRole, Permissions.ViewOfficeWideSummaries))
             {
@@ -59,6 +69,11 @@
                     <span>Reports</span>
                 </a>
             }
+            <a asp-controller="UserManagement" asp-action="Index"
+               class="nav-item @(IsActive("UserManagement") ? "active" : "")">
+                <span class="material-symbols-outlined">group</span>
+                <span>User Management</span>
+            </a>
 
             <a asp-controller="TimeLogs" asp-action="Index"
                class="nav-item @(IsActive("TimeLogs") ? "active" : "")">
@@ -72,11 +87,12 @@
     <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
 
     <!-- ══════════════ MAIN CONTENT ══════════════ -->
-    <main class="main-content">
+    <main class="main-content" id="main-content" tabindex="-1">
         @RenderBody()
     </main>
 
     @await Html.PartialAsync("_AppScripts")
+    @await Html.PartialAsync("_ToastFromTempData")
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

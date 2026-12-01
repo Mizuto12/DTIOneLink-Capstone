@@ -24,8 +24,8 @@
 .help-hint:hover,
 .help-hint:focus-visible,
 .help-hint[aria-expanded="true"] {
-  border-color: var(--primary, #1c3f94);
-  color: var(--primary, #1c3f94);
+  border-color: var(--primary, #1E4387);
+  color: var(--primary, #1E4387);
   background: var(--surface-container, #f1f3f8);
 }
 

@@ -8,28 +8,17 @@
 }
 @section Styles {
     <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
+    @* Only for .ledger__view-switcher/.view-switch-btn, shared with the
+       dashboard's Board/Timeline toggle so List/Board/Timeline read as one
+       consistent Task Management view-switcher, not three unrelated pages. *@
+    <link rel="stylesheet" href="~/css/admindashboard.css" asp-append-version="true" />
 }
 
-<!-- ── Success Banner ─────────────────────────────────── -->
-@if (TempData["SuccessMessage"] is string successMsg)
-{
-    <div class="success-banner" id="successBanner">
-        <span class="material-symbols-outlined">check_circle</span>
-        <span>@successMsg</span>
-        <button class="success-close" onclick="this.parentElement.remove()" type="button" aria-label="Dismiss">
-            <span class="material-symbols-outlined">close</span>
-        </button>
-    </div>
-}
-@if (TempData["ErrorMessage"] is string errorMsg)
-{
-    <div class="success-banner error-banner" role="alert">
-        <span class="material-symbols-outlined">error</span>
-        <span>@errorMsg</span>
-        <button class="success-close" onclick="this.parentElement.remove()" type="button" aria-label="Dismiss"><span class="material-symbols-outlined">close</span></button>
-    </div>
-}
-
+@* P9: the inline success/error banner that used to live here now duplicates
+   the shared P8 toast (every layout's _ToastFromTempData already fires a
+   toast from these same TempData keys) — removed in favor of that single,
+   consistent feedback surface rather than showing both. *@
 <partial name="_TaskList" model="Model" />
 
 

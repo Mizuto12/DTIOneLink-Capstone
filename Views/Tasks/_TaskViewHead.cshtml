@@ -1,0 +1,32 @@
+@model string
+@* Page heading and view switcher shared by Task Management's List, Board and
+   Timeline. The model is the current view: "list", "board" or "timeline".
+   The views are separate addresses, so Back, Forward and refresh work. *@
+@{
+    var isOpd = Context.Session.GetString("UserRole") == "SuperAdmin";
+    var views = new List<(string Key, string Label, string? Param)>
+    {
+        ("list", "List", null),
+        ("board", "Board", "board"),
+    };
+    // Timeline is an Admin view; the office-wide screen has List and Board.
+    if (!isOpd)
+    {
+        views.Add(("timeline", "Timeline", "timeline"));
+    }
+}
+<div class="tm1-page-head">
+    <h2>Task Management@(isOpd ? " — Office-Wide" : "")</h2>
+    <p>@(isOpd ? "Every task across all divisions." : "Tasks in your division, assigned to you, or under your responsibility.")</p>
+</div>
+<div class="tm1-section-head tm1-ledger-head">
+    <h3>@(isOpd ? "All Tasks" : "Your Tasks")</h3>
+    <nav class="tm1-switch" aria-label="Task Management view">
+        @foreach (var v in views)
+        {
+            <a class="tm1-switch__item @(Model == v.Key ? "is-active" : "")"
+               href="@Url.Action("Index", "Tasks", new { view = v.Param })"
+               aria-current="@(Model == v.Key ? "page" : null)">@v.Label</a>
+        }
+    </nav>
+</div>

@@ -19,8 +19,19 @@
 </div>
 
 <div class="glass-card">
+    @* Client-side only: ReceivedTasks has no pagination or server-side
+       filters to preserve (unlike Tasks/Index), so a plain text filter over
+       the already-rendered rows covers the actual pain point — finding one
+       directive among many — without a new ViewModel/controller query. *@
+    <div class="card-toolbar">
+        <div class="search-wrap">
+            <span class="material-symbols-outlined search-icon">search</span>
+            <input type="search" id="receivedTasksSearch" maxlength="100" class="search-input"
+                   placeholder="Search by task, description, or department..." aria-label="Search received tasks" />
+        </div>
+    </div>
     <div class="table-scroll">
-        <table class="task-table">
+        <table class="task-table" id="receivedTasksTable">
             <thead>
                 <tr>
                     <th>Task</th>
@@ -57,7 +68,8 @@
                             _ => "status-pending"
                         };
                         var assigneeText = t.AssigneeNames.Any() ? string.Join(", ", t.AssigneeNames) : "Unassigned";
-                        <tr class="task-row">
+                        var searchText = $"{t.TaskName} {t.Description} {t.Department} {assigneeText}".ToLowerInvariant();
+                        <tr class="task-row" data-search="@searchText">
                             <td class="td-first"><span class="td-muted">@t.TaskName</span></td>
                             <td><span class="td-muted">@t.Description</span></td>
                             <td><span class="td-date">@DTIOneLink.Helpers.DisplayHelpers.FormalDate(t.DueDate)</span></td>
@@ -84,7 +96,19 @@
                         </td>
                     </tr>
                 }
+                <tr id="receivedTasksNoMatch" hidden>
+                    <td colspan="8" class="empty-state">
+                        <div class="empty-state-content">
+                            <span class="material-symbols-outlined empty-icon">search_off</span>
+                            <p class="empty-text">No tasks match your search</p>
+                        </div>
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
 </div>
+
+@section Scripts {
+    <script src="~/js/received-tasks.js" asp-append-version="true"></script>
+}

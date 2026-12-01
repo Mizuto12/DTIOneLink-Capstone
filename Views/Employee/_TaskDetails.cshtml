@@ -118,416 +118,400 @@
         && status == "completed"
         && task.TaskLevel != DTIOneLink.Services.TaskLevels.Main;
 
-    string GetInitials(string? fullName)
+    // "What to do next" for the assignee (never shown to someone looking at
+    // another person's work). It reads the same gate values as the rest of
+    // the page, so it cannot disagree with them.
+    // The checklist and submissions this page shows. An assignee sees only
+    // their own. A manager who isn't an assignee sees them read-only when the
+    // task has exactly one assignee.
+    var shownAssignment = myAssignment
+        ?? (isElevated && task.Assignments?.Count == 1 ? task.Assignments[0] : null);
+    var checklist = shownAssignment?.ChecklistItems?.OrderBy(i => i.Id).ToList()
+        ?? new List<DTIOneLink.Models.TaskChecklistItem>();
+    var checklistDone = checklist.Count(i => i.IsDone);
+    // A checklist sets the progress itself: the server refuses slider changes
+    // (TaskAssignmentService.ApplyProgressChangeAsync), so no slider is shown.
+    var hasOwnChecklist = myAssignment != null && checklist.Count > 0;
+
+    var submissions = (task.Submissions ?? new List<DTIOneLink.Models.TaskSubmission>())
+        .OrderByDescending(s => s.SubmittedAt);
+    // Why the assignee's own work was sent back (the reviewer's remarks).
+    var returnRemarks = myAssignment != null && myAssignmentStatus == DTIOneLink.Services.TaskWorkflow.ReturnedForCorrection
+        ? submissions.FirstOrDefault(s => s.TaskAssignmentId == myAssignment.Id && s.Decision == "returned")?.AdminRemarks
+        : null;
+    // Managers also see the latest submission on a task they are not working.
+    var latestSubmission = isElevated && myAssignment == null ? submissions.FirstOrDefault() : null;
+    // Same split as TasksController.CanReviewSubmission, so the button only
+    // shows where the Review page will open.
+    var canReviewLatest = false;
+    if (latestSubmission != null && latestSubmission.Decision == null)
     {
-        if (string.IsNullOrWhiteSpace(fullName)) return "NA";
-        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 2) return $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
-        return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant();
+        var assignedByOpd = DTIOneLink.Services.TaskTypes.IsAssignedByOpd(task.TaskType);
+        if (role == "SuperAdmin")
+        {
+            canReviewLatest = assignedByOpd;
+        }
+        else if (!assignedByOpd)
+        {
+            var submitter = task.Assignments?.FirstOrDefault(a => a.Id == latestSubmission.TaskAssignmentId);
+            var effectiveDepartment = !string.IsNullOrWhiteSpace(task.OwningDepartment) ? task.OwningDepartment
+                : !string.IsNullOrWhiteSpace(task.ParentTask?.OwningDepartment) ? task.ParentTask!.OwningDepartment
+                : submitter?.User?.Department;
+            var responsibleId = task.ResponsibleAdminUserId ?? task.ParentTask?.ResponsibleAdminUserId;
+            canReviewLatest = (responsibleId.HasValue && responsibleId == viewerId)
+                || string.Equals(effectiveDepartment, Context.Session.GetString("UserDepartment"), StringComparison.OrdinalIgnoreCase);
+        }
     }
 
-    // Progress ring geometry: r=58, circumference = 2*pi*58.
-    const double ringCircumference = 364.425;
-    var ringOffset = ringCircumference * (1 - (sliderProgress / 100.0));
-    var ringOffsetStr = ringOffset.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    // returned | for-review | completed | ready | working
+    var nextState = myAssignmentStatus == DTIOneLink.Services.TaskWorkflow.ReturnedForCorrection ? "returned"
+        : myAssignmentStatus == DTIOneLink.Services.TaskWorkflow.ForReview ? "for-review"
+        : myAssignmentStatus == DTIOneLink.Services.TaskWorkflow.Completed ? "completed"
+        : canSubmitProofNow ? "ready" : "working";
+    var (nextTone, nextIcon, nextText) = nextState switch
+    {
+        "returned" => ("warning", "undo", "This task was returned for correction. Fix what the reviewer asked for, then resubmit. You can resubmit at any progress level."),
+        "for-review" => ("review", "hourglass_top", "Your proof is waiting for review. There is nothing to do until the reviewer decides."),
+        "completed" => ("success", "check_circle", "Your part of this task is completed."),
+        "ready" => ("success", "task_alt", $"You've reached {sliderProgress}% progress. Submit your proof for review."),
+        _ => ("info", "schedule", $"Keep working. You're at {sliderProgress}%; proof can be submitted from {minProgress}%.")
+    };
 
-    var currentUserInitials = GetInitials(Context.Session.GetString("FullName"));
+    var assignments = task.Assignments?.OrderByDescending(a => a.IsPrimaryAssignee).ThenBy(a => a.User?.FullName).ToList()
+        ?? new List<DTIOneLink.Models.TaskAssignment>();
+    var showTeam = !isEmployeeView && myAssignment == null && assignments.Count > 1;
+
+    // An Admin who sees another division's task without being its Responsible
+    // Admin (for example, only assigned to it) cannot change the task:
+    // visibility is not permission to edit. The page says so.
+    var isOtherDivisionView = false;
+    if (role == "Admin")
+    {
+        var division = !string.IsNullOrWhiteSpace(task.OwningDepartment) ? task.OwningDepartment
+            : !string.IsNullOrWhiteSpace(task.ParentTask?.OwningDepartment) ? task.ParentTask!.OwningDepartment
+            : task.Assignee?.Department;
+        var responsible = task.ResponsibleAdminUserId ?? task.ParentTask?.ResponsibleAdminUserId;
+        isOtherDivisionView = responsible != viewerId
+            && !string.Equals(division, Context.Session.GetString("UserDepartment"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    var historyEntries = DTIOneLink.Services.TaskHistory.Build(task, task.Activities, task.CreatedAt, creatorLabel);
+    var showSubmitButton = myAssignment != null && (myAssignmentStatus == "pending" || myAssignmentStatus == "in-progress");
 }
 
-<div class="task-details">
-    <nav class="td-breadcrumb" aria-label="Breadcrumb">
-        @if (isElevated)
-        {
-            <a asp-controller="Tasks" asp-action="Index">Task Management</a>
-        }
-        else
-        {
-            <a asp-controller="Employee" asp-action="TaskManagement">Task Management</a>
-        }
-        <span>/</span>
-        <span class="td-breadcrumb-current">@taskCode</span>
-    </nav>
-
-    @if (TempData["ErrorMessage"] is string detailsError)
-    {
-        <div class="td-alert error" role="alert">
-            <span class="material-symbols-outlined">error</span>
-            <span>@detailsError</span>
-        </div>
-    }
-
-    <div class="td-grid">
-        <!-- Left column: Task Details card + Comments card, stacked -->
-        <div class="td-main-column">
-
-            <!-- Task Details card -->
-            <div class="td-panel">
-                <section class="td-header">
-                    <div class="td-header-row">
-                        <div class="td-icon-badge" aria-hidden="true">
-                            <span class="material-symbols-outlined">task_alt</span>
-                        </div>
-                        <div class="td-header-text">
-                            <div class="td-eyebrow">
-                                <button type="button" class="td-code-btn" id="copyTaskCode" data-code="@taskCode" title="Copy task code">
-                                    @taskCode
-                                </button>
-                            </div>
-                            <h2 class="td-title">@task.TaskName</h2>
-                            <div class="td-badges">
-                                <span class="td-badge @statusClass" id="tdStatusBadge">
-                                    <span class="td-badge-dot"></span> <span id="tdStatusBadgeText">@statusLabel</span>
-                                </span>
-                                <span class="td-badge priority-@PriorityClass(task.Priority)">
-                                    <span class="td-badge-dot"></span> @PriorityLabel(task.Priority)
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- Due Date pairs with a concrete "how overdue / how much
-                     runway" fact instead of repeating the Overdue badge or
-                     the Progress number a second and third time. -->
-                <section class="td-meta-grid">
-                    <div class="td-meta-tile @(isOverdue ? "is-danger" : "")">
-                        <span class="td-meta-icon material-symbols-outlined" aria-hidden="true">calendar_today</span>
-                        <div>
-                            <h3>Due Date</h3>
-                            <p>@DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)</p>
-                        </div>
-                    </div>
-                    <div class="td-meta-tile @(isOverdue ? "is-danger" : "")">
-                        <span class="td-meta-icon material-symbols-outlined" aria-hidden="true">schedule</span>
-                        <div>
-                            @if (isOverdue)
-                            {
-                                <h3>Days Late</h3>
-                                <p>@daysLate day@(daysLate == 1 ? "" : "s")</p>
-                            }
-                            else
-                            {
-                                <h3>Days Left</h3>
-                                <p>@daysLeft day@(daysLeft == 1 ? "" : "s")</p>
-                            }
-                        </div>
-                    </div>
-                </section>
-
-                <section class="td-progress-section">
-                    <div class="td-progress-hero">
-                        <svg class="td-progress-ring" viewBox="0 0 140 140" aria-hidden="true">
-                            <circle class="td-progress-ring-track" cx="70" cy="70" r="58"></circle>
-                            <circle class="td-progress-ring-arc" id="tdProgressRingArc" cx="70" cy="70" r="58"
-                                    style="stroke-dasharray:@(ringCircumference.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)); stroke-dashoffset:@ringOffsetStr;"></circle>
-                            <text class="td-progress-ring-value" id="tdProgressRingValue" x="70" y="64" text-anchor="middle">@(sliderProgress)%</text>
-                            <text class="td-progress-ring-label" x="70" y="85" text-anchor="middle">@(canEditProgress ? "your progress" : "progress")</text>
-                        </svg>
-                        <div class="td-progress-hero-body">
-                            @if (canEditProgress)
-                            {
-                                @* Assignee's own progress: drag (or use arrow keys) and it
-                                   saves automatically when released. *@
-                                <div class="td-unlock-gate" id="tdUnlockGate" @(canSubmitProofNow ? "hidden" : null)>
-                                    <span class="material-symbols-outlined" aria-hidden="true">lock</span>
-                                    <span id="tdUnlockGateText">@pointsToUnlock points to go to unlock Submit Proof</span>
-                                </div>
-                                <p class="td-progress-hero-hint">Proof can be submitted once progress reaches @(minProgress)%, or any time once the task is returned for correction.</p>
-                                <input type="range"
-                                       class="td-progress-range"
-                                       id="tdProgressRange"
-                                       min="0" max="100" step="1"
-                                       value="@sliderProgress"
-                                       style="--pct: @(sliderProgress)%"
-                                       data-task-id="@task.Id"
-                                       data-overdue="@(isOverdue ? "true" : "false")"
-                                       data-min-progress="@minProgress"
-                                       aria-labelledby="tdProgressLabel"
-                                       aria-valuetext="@(sliderProgress) percent" />
-                                <span id="tdProgressLabel" class="visually-hidden">Your progress</span>
-                                <p class="td-progress-hint" id="tdProgressHint" aria-live="polite">
-                                    Drag the slider to update your progress. It saves automatically.
-                                </p>
-                            }
-                            else if (canAdminEditProgress)
-                            {
-                                @* Admin/SuperAdmin correction of the assignee's progress (T10).
-                                   Explicit Save action, not auto-save — a deliberate "I'm
-                                   overriding this" moment rather than a casual drag. *@
-                                <p class="td-progress-hero-hint">
-                                    Adjust @(shownAssignee ?? "the assignee")'s progress, then save.
-                                </p>
-                                <div class="td-admin-progress-editor" id="tdAdminProgressEditor"
-                                     data-task-assignment-id="@targetAssignment!.Id"
-                                     data-overdue="@(isOverdue ? "true" : "false")">
-                                    <input type="number" class="td-admin-progress-input" id="tdAdminProgressInput"
-                                           min="0" max="100" step="1" value="@targetAssignment.Progress"
-                                           aria-label="@(shownAssignee ?? "Assignee")'s progress percentage" />
-                                    <span class="td-admin-progress-percent">%</span>
-                                    <button type="button" class="btn btn-primary td-admin-progress-save" id="tdAdminProgressSaveBtn">
-                                        Update Progress
-                                    </button>
-                                </div>
-                                <p class="td-progress-hint" id="tdAdminProgressHint" aria-live="polite"></p>
-                            }
-                            else
-                            {
-                                <p class="td-progress-hero-hint">This reflects @(isEmployeeView ? "your" : (shownAssignee ?? "the assignee") + "'s") current progress on this task.</p>
-                            }
-                        </div>
-                    </div>
-                </section>
-
-                @if (myAssignment != null && myAssignment.ChecklistItems.Any())
-                {
-                    <section class="td-description">
-                        <h3>Checklist</h3>
-                        <p class="td-progress-hero-hint">Your progress above is set by this checklist, not the slider.</p>
-                        <ul class="td-checklist-list">
-                            @foreach (var item in myAssignment.ChecklistItems.OrderBy(i => i.Id))
-                            {
-                                <li class="td-checklist-item">
-                                    <form asp-controller="Employee" asp-action="ToggleChecklistItem" method="post"
-                                          data-checklist-toggle-form class="td-checklist-form">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="id" value="@item.Id" />
-                                        <label class="td-checklist-label">
-                                            <input type="checkbox" checked="@(item.IsDone ? "checked" : null)"
-                                                   @(canEditProgress ? "" : "disabled")
-                                                   onchange="this.form.submit()" />
-                                            <span class="@(item.IsDone ? "is-done" : "")">@item.Label</span>
-                                        </label>
-                                    </form>
-                                </li>
-                            }
-                        </ul>
-                    </section>
-                }
-
-                <section class="td-description">
-                    <h3>Description</h3>
-                    @if (string.IsNullOrWhiteSpace(task.Description))
+@* P34 layout: identity and facts, then the next step with its button and the
+   reviewer's remarks together, then the work (instructions, progress and
+   checklist, submission, comments). The side column holds only reference
+   facts and history. *@
+<div class="task-details tm1 tw">
+    <div class="tw-crumbs">
+        <button type="button" class="tw-back" id="tdBackButton">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Back
+        </button>
+        <nav aria-label="Breadcrumb">
+            <ol>
+                <li>
+                    @if (isElevated)
                     {
-                        <p class="td-empty">No description provided.</p>
+                        <a asp-controller="Tasks" asp-action="Index">Task Management</a>
                     }
                     else
                     {
-                        <p>@task.Description</p>
+                        <a asp-controller="Employee" asp-action="TaskManagement">Task Management</a>
                     }
-                </section>
-                @{
-                    // Was task.AssigneeId (the legacy single-assignee column),
-                    // which only ever reflects the "primary" assignee — on a
-                    // multi-assignee task (e.g. Whole Office) a genuinely
-                    // assigned co-assignee, including an Admin assigned this
-                    // way, isn't necessarily that primary one, so Submit
-                    // Proof stayed hidden for them. myAssignment (above) is
-                    // the real, per-user TaskAssignments lookup already used
-                    // for the progress slider; reusing it here instead.
-                    var isAssignee = myAssignment != null;
-                }
-                <div class="td-actions">
-                    <button type="button" class="btn btn-secondary" id="tdBackButton">
-                        <span class="material-symbols-outlined">arrow_back</span>
-                        Back
-                    </button>
-                    @if (isAssignee)
-                    {
-                        @if (myAssignmentStatus == "pending" || myAssignmentStatus == "in-progress")
-                        {
-                            var myProgress = myAssignment?.Progress ?? task.Progress;
-                            var canSubmitProof = DTIOneLink.Services.TaskWorkflow.CanSubmitProof(myAssignmentStatus, myProgress);
-                            @* Same element either way — JS flips the lock state live as the
-                               progress slider moves (data-min-progress), instead of needing
-                               a page reload once the threshold is crossed. *@
-                            <div class="td-submit-gate" id="tdSubmitGate" data-min-progress="@minProgress">
-                                <a asp-controller="Employee" asp-action="SubmitProof" asp-route-id="@task.Id"
-                                   id="tdSubmitProofBtn"
-                                   class="btn btn-primary @(canSubmitProof ? "" : "is-locked")"
-                                   aria-disabled="@(canSubmitProof ? "false" : "true")"
-                                   tabindex="@(canSubmitProof ? "0" : "-1")"
-                                   title="@(canSubmitProof ? "" : $"Reach at least {minProgress}% progress to submit proof.")">
-                                    <span class="material-symbols-outlined">upload</span>
-                                    Submit Proof
-                                </a>
-                            </div>
-                        }
-                        @if (myAssignmentStatus == DTIOneLink.Services.TaskWorkflow.ReturnedForCorrection)
-                        {
-                            <a asp-controller="Employee" asp-action="SubmitProof" asp-route-id="@task.Id" class="btn btn-primary">
-                                <span class="material-symbols-outlined">upload</span>
-                                Resubmit
-                            </a>
-                        }
-                    }
-                    @if (canDeleteTask)
-                    {
-                        <form asp-controller="Employee" asp-action="Delete" method="post" class="td-delete-form" id="tdDeleteForm"
-                              data-task-name="@task.TaskName">
-                            @Html.AntiForgeryToken()
-                            <input type="hidden" name="id" value="@task.Id" />
-                            <button type="submit" class="btn btn-danger">
-                                <span class="material-symbols-outlined">delete</span>
-                                Delete Task
-                            </button>
-                        </form>
-                    }
-                </div>
-            </div>
-            <!-- /Task Details card -->
+                </li>
+                <li aria-current="page">@taskCode</li>
+            </ol>
+        </nav>
+    </div>
 
-            <!-- Comments card -->
-            <div class="td-panel td-comments-card">
-    <section class="td-comments">
-        <h3>
-            Comments
-            @{ var commentCount = task.Comments?.Count ?? 0; }
-            <span class="td-comments-count">(@commentCount)</span>
-        </h3>
-
-        @{
-            var comments = task.Comments?.OrderByDescending(c => c.CreatedAt).ToList() ?? new();
-        }
-        @if (comments.Any())
-        {
-            <ul class="td-comment-list">
-                @foreach (var comment in comments)
-                {
-                    var commentTime = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(comment.CreatedAt);
-                    <li>
-                        <div class="avatar-initials-sm" aria-hidden="true">@GetInitials(comment.Author?.FullName)</div>
-                        <div class="td-comment-body">
-                            <div class="td-comment-header">
-                                <span class="td-comment-author">@(comment.Author?.FullName ?? "Unknown")</span>
-                                <span class="td-comment-date">@commentTime.ToString("MMM d, yyyy, h:mm tt")</span>
-                            </div>
-                            <p class="td-comment-text">@comment.Text</p>
-                        </div>
-                    </li>
-                }
+    <header class="tw-head">
+        <div class="tw-head__main">
+            <h2 class="tw-title td-title @(task.TaskName.Length > 90 ? "tw-title--long" : "")">@task.TaskName</h2>
+            <ul class="tw-meta" aria-label="Task summary">
+                <li><button type="button" class="tw-code" id="copyTaskCode" data-code="@taskCode" title="Copy task code">@taskCode</button></li>
+                <li><span class="tw-badge @statusClass" id="tdStatusBadge"><span id="tdStatusBadgeText">@statusLabel</span></span></li>
+                <li><span class="tw-badge priority-@PriorityClass(task.Priority)">@PriorityLabel(task.Priority)</span></li>
+                <li class="@(isOverdue ? "is-late" : "")">
+                    Due <strong>@DTIOneLink.Helpers.DisplayHelpers.FormalDate(task.DueDate)</strong>
+                    @if (isOverdue)
+                    {
+                        <text> · @daysLate day@(daysLate == 1 ? "" : "s") late</text>
+                    }
+                    else if (status != "completed" && daysLeft >= 0)
+                    {
+                        <text> · @(daysLeft == 0 ? "today" : $"{daysLeft} day{(daysLeft == 1 ? "" : "s")} left")</text>
+                    }
+                </li>
             </ul>
-        }
-        else
-        {
-            <p class="td-empty">No comments yet.</p>
-        }
-
-        <form asp-controller="Employee" asp-action="AddComment" method="post" class="td-comment-form">
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="taskId" value="@task.Id" />
-            <div class="avatar-initials-sm" aria-hidden="true">@currentUserInitials</div>
-            <div class="td-comment-form-body">
-                <textarea name="text" class="td-comment-input" placeholder="Write a comment..." rows="2" maxlength="1000" required>@TempData["CommentDraft"]</textarea>
-                <button type="submit" class="btn btn-primary td-comment-submit">
-                    <span class="material-symbols-outlined">send</span>
-                    Comment
-                </button>
-            </div>
-        </form>
-    </section>
-</div>
-            <!-- /Comments card -->
-
         </div>
-        <!-- /Left column -->
-
-        <!-- Sidebar -->
-        <aside class="td-sidebar">
-            <h3 class="td-sidebar-title">Task Overview</h3>
-
-            <div class="td-overview-assignee">
-                <div class="avatar-initials-lg">@GetInitials(shownAssignee)</div>
-                <div>
-                    <div class="td-overview-name">@(shownAssignee ?? "Unassigned")</div>
-                    <div class="td-overview-role">Assignee</div>
-                </div>
+        @if (role == "SuperAdmin" || canDeleteTask)
+        {
+            <div class="tw-head__actions">
+                @if (role == "SuperAdmin")
+                {
+                    if (task.TaskLevel == DTIOneLink.Services.TaskLevels.Main)
+                    {
+                        <a class="tw-btn" asp-controller="Tasks" asp-action="MainTaskDetails" asp-route-id="@task.Id">Main task overview</a>
+                    }
+                    <a class="tw-btn" asp-controller="Tasks" asp-action="Edit" asp-route-id="@task.Id">
+                        <span class="material-symbols-outlined" aria-hidden="true">edit</span>Edit task
+                    </a>
+                }
+                @if (canDeleteTask)
+                {
+                    <form asp-controller="Employee" asp-action="Delete" method="post" id="tdDeleteForm" data-task-name="@task.TaskName">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@task.Id" />
+                        <button type="submit" class="tw-btn tw-btn--danger">
+                            <span class="material-symbols-outlined" aria-hidden="true">delete</span>Delete Task
+                        </button>
+                    </form>
+                }
             </div>
+        }
+    </header>
 
-            <dl class="td-overview-list">
-                <div>
-                    <dt>Priority</dt>
-                    <dd>@PriorityLabel(task.Priority)</dd>
-                </div>
-                <div>
-                    <dt>Task Progress</dt>
-                    <dd id="tdMetaProgress">@task.Progress%</dd>
-                </div>
-                <div>
-                    <dt>Created</dt>
-                    <dd>@task.CreatedAt.ToString("MMM d, yyyy")</dd>
-                </div>
-                 <div>
-                    <dt>Created by</dt>
-                    <dd>@creatorLabel</dd>
-                </div>
-            </dl>
-
-                       @{
-                // Chronological order, newest first — including task creation,
-                // which used to always render first regardless of its actual
-                // date, so a task created a month before its newest activity
-                // still showed "Created this task" above everything else.
-                var activityEntries = (task.Activities ?? new List<DTIOneLink.Models.TaskActivity>())
-                    .Select(a => new
+    @if (myAssignment != null)
+    {
+        <section class="tw-next tw-next--@nextTone" id="tdNextActionBanner" aria-labelledby="tdNextTitle">
+            <span class="material-symbols-outlined" aria-hidden="true">@nextIcon</span>
+            <div>
+                <h3 id="tdNextTitle">What to do next</h3>
+                <p id="tdNextText" data-ready-text="Your progress has reached @minProgress%. Submit your proof for review.">@nextText</p>
+                @if (!string.IsNullOrWhiteSpace(returnRemarks))
+                {
+                    <blockquote class="tw-remarks td-remarks"><cite>Reviewer's remarks</cite>@returnRemarks</blockquote>
+                }
+            </div>
+            @if (showSubmitButton || nextState == "returned")
+            {
+                <div class="tw-next__cta">
+                    @if (showSubmitButton)
                     {
-                        When = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(a.OccurredAt),
-                        User = a.PerformedBy?.FullName ?? "Unknown",
-                        Details = (string?)a.Details,
-                        Dot = a.ActivityType switch
-                        {
-                            "validated" => a.Details.StartsWith("Submission approved") ? "approved" : "returned",
-                            "proof-submitted" => "submitted",
-                            "status-changed" => "status",
-                            _ => "default"
-                        },
-                        Download = a.RelatedSubmission
-                    })
-                    .Append(new
+                        var canSubmit = DTIOneLink.Services.TaskWorkflow.CanSubmitProof(myAssignmentStatus, myAssignment!.Progress);
+                        @* The script unlocks this button as progress moves, without a reload. *@
+                        <div id="tdSubmitGate" data-min-progress="@minProgress">
+                            <a asp-controller="Employee" asp-action="SubmitProof" asp-route-id="@task.Id" id="tdSubmitProofBtn"
+                               class="tw-btn tw-btn--primary @(canSubmit ? "" : "is-locked")" style="width:100%"
+                               aria-disabled="@(canSubmit ? "false" : "true")" tabindex="@(canSubmit ? "0" : "-1")"
+                               aria-describedby="tdSubmitHint">
+                                <span class="material-symbols-outlined" aria-hidden="true">upload</span>Submit Proof
+                            </a>
+                        </div>
+                        <p class="tw-hint" id="tdSubmitHint" style="margin:0;text-align:center;" hidden="@canSubmit">Unlocks at @minProgress% progress.</p>
+                    }
+                    else
                     {
-                        When = DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(task.CreatedAt),
-                        User = creatorLabel,
-                        Details = (string?)"Created this task.",
-                        Dot = "default",
-                        Download = (DTIOneLink.Models.TaskSubmission?)null
-                    })
-                    .OrderByDescending(e => e.When)
-                    .ToList();
+                        <a asp-controller="Employee" asp-action="SubmitProof" asp-route-id="@task.Id" class="tw-btn tw-btn--primary">
+                            <span class="material-symbols-outlined" aria-hidden="true">upload</span>Resubmit
+                        </a>
+                    }
+                </div>
             }
-            <div class="td-activity">
-                <h3 class="td-sidebar-subtitle">Activity History</h3>
-                <div class="td-timeline-scroll" id="tdTimelineScroll">
-                    <ul class="td-timeline" id="tdTimeline">
-                        @foreach (var entry in activityEntries)
-                        {
-                            <li class="td-timeline-item">
-                                <span class="td-timeline-dot @entry.Dot"></span>
-                                <div class="td-timeline-content">
-                                    <div class="td-timeline-header">
-                                        <span class="td-activity-user">@entry.User</span>
-                                        <span class="td-activity-date">@entry.When.ToString("MMM d, h:mm tt")</span>
-                                    </div>
-                                    <p class="td-activity-details">@entry.Details</p>
-                                    @if (entry.Download != null)
-                                    {
-                                        var downloadExt = System.IO.Path.GetExtension(entry.Download.ProofFileName);
-                                        if (previewableExtensions.Contains(downloadExt))
-                                        {
-                                            <a asp-controller="Employee" asp-action="PreviewProof" asp-route-submissionId="@entry.Download.Id" class="td-timeline-download" target="_blank" rel="noopener">
-                                                Preview @entry.Download.ProofFileName
-                                            </a>
-                                        }
-                                        <a asp-controller="Employee" asp-action="DownloadProof" asp-route-submissionId="@entry.Download.Id" class="td-timeline-download">
-                                            @entry.Download.ProofFileName
-                                        </a>
-                                    }
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                </div>
+        </section>
+    }
+    else if (canReviewLatest)
+    {
+        <section class="tw-next tw-next--review" aria-labelledby="tdReviewTitle">
+            <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
+            <div>
+                <h3 id="tdReviewTitle">A submission is waiting for your review</h3>
+                <p>Check the proof, then approve it or return it with remarks.</p>
             </div>
-        </aside>
-        <!-- /Sidebar -->
+            <div class="tw-next__cta">
+                <a asp-controller="Tasks" asp-action="Review" asp-route-id="@latestSubmission!.Id" class="tw-btn tw-btn--primary td-review-btn">Review Submission</a>
+            </div>
+        </section>
+    }
 
+    <div class="tw-grid">
+        <div class="tw-main">
+            <section class="tw-panel td-description" aria-labelledby="tdInstructions">
+                <div class="tw-panel__head"><h3 id="tdInstructions">Instructions</h3></div>
+                @if (string.IsNullOrWhiteSpace(task.Description))
+                {
+                    <p class="tw-muted">No description provided.</p>
+                }
+                else
+                {
+                    <p class="tw-prose">@task.Description</p>
+                }
+            </section>
+
+            <section class="tw-panel" aria-labelledby="tdProgressTitle">
+                <div class="tw-panel__head"><h3 id="tdProgressTitle">@(canEditProgress ? "Your progress" : "Progress")</h3></div>
+                <div class="tw-progress__row">
+                    <span class="tw-progress__value" id="tdProgressValue">@(sliderProgress)%</span>
+                    <span>
+                        @if (!canEditProgress)
+                        {
+                            <text>This reflects @(isEmployeeView ? "your" : (shownAssignee ?? "the assignee") + "'s") current progress.</text>
+                        }
+                    </span>
+                </div>
+                <div class="tw-bar" aria-hidden="true"><div id="tdProgressFill" style="width:@(sliderProgress)%;"></div></div>
+
+                @if (canEditProgress)
+                {
+                    <p class="tw-gate" id="tdUnlockGate" hidden="@canSubmitProofNow">
+                        <span class="material-symbols-outlined" aria-hidden="true">lock</span>
+                        <span id="tdUnlockGateText">@pointsToUnlock points to go to unlock Submit Proof</span>
+                    </p>
+                    if (hasOwnChecklist)
+                    {
+                        <p class="tw-hint">Your checklist sets your progress. Tick each item as you finish it.</p>
+                    }
+                    else
+                    {
+                        <input type="range" class="tw-range" id="tdProgressRange" min="0" max="100" step="1" value="@sliderProgress"
+                               style="--pct: @(sliderProgress)%" data-task-id="@task.Id"
+                               data-overdue="@(isOverdue ? "true" : "false")" data-min-progress="@minProgress"
+                               aria-label="Your progress" aria-valuetext="@(sliderProgress) percent" />
+                        <p class="tw-hint" id="tdProgressHint" aria-live="polite">Drag the slider, or use the arrow keys. It saves automatically.</p>
+                    }
+                }
+                else if (canAdminEditProgress)
+                {
+                    @* A manager's correction of the assignee's progress. Saving is a
+                       deliberate step, not automatic. *@
+                    <p class="tw-hint">Correct @(shownAssignee ?? "the assignee")'s progress, then save.</p>
+                    <div class="tw-admin-progress" id="tdAdminProgressEditor" data-task-assignment-id="@targetAssignment!.Id" data-overdue="@(isOverdue ? "true" : "false")">
+                        <input type="number" id="tdAdminProgressInput" min="0" max="100" step="1" value="@targetAssignment.Progress"
+                               aria-label="@(shownAssignee ?? "Assignee")'s progress percentage" />
+                        <span aria-hidden="true">%</span>
+                        <button type="button" class="tw-btn tw-btn--small" id="tdAdminProgressSaveBtn">Update Progress</button>
+                    </div>
+                    <p class="tw-hint" id="tdAdminProgressHint" aria-live="polite"></p>
+                }
+                else if (targetAssignment != null)
+                {
+                    <p class="tw-hint">@(status == DTIOneLink.Services.TaskWorkflow.ForReview
+                        ? "To correct progress while this submission is under review, use the Progress field on the Review page."
+                        : "Progress can be corrected here once this task is returned for correction.")</p>
+                }
+
+                @if (checklist.Count > 0)
+                {
+                    <div class="td-block">
+                        <div class="tw-subhead">
+                            <h4>Checklist</h4>
+                            <span>@checklistDone of @checklist.Count done@(hasOwnChecklist && canEditProgress ? "" : " · view only")</span>
+                        </div>
+                        <ul class="tw-checklist">
+                            @foreach (var item in checklist)
+                            {
+                                <li class="@(item.IsDone ? "is-done" : "")">
+                                    @if (hasOwnChecklist)
+                                    {
+                                        <form asp-controller="Employee" asp-action="ToggleChecklistItem" method="post" data-checklist-toggle-form>
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@item.Id" />
+                                            <label>
+                                                <input type="checkbox" checked="@item.IsDone" disabled="@(!canEditProgress)" />
+                                                <span>@item.Label</span>
+                                            </label>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <label>
+                                            <input type="checkbox" checked="@item.IsDone" disabled />
+                                            <span>@item.Label</span>
+                                        </label>
+                                    }
+                                    <span class="td-checklist-weight">weight @item.Weight</span>
+                                </li>
+                            }
+                        </ul>
+                        <p class="tw-hint" id="tdChecklistHint" aria-live="polite"></p>
+                    </div>
+                }
+            </section>
+
+            @if (showTeam)
+            {
+                <section class="tw-panel" aria-labelledby="tdTeam">
+                    <div class="tw-panel__head"><h3 id="tdTeam">People on this task</h3><span>@assignments.Count assigned</span></div>
+                    <div class="tw-table-wrap">
+                        <table class="tw-table">
+                            <thead><tr><th scope="col">Name</th><th scope="col">Progress</th><th scope="col">Status</th></tr></thead>
+                            <tbody>
+                                @foreach (var a in assignments)
+                                {
+                                    <tr>
+                                        <td data-label="Name">@(a.User?.FullName ?? "Unknown")@(a.IsPrimaryAssignee ? " (Primary)" : "")</td>
+                                        <td data-label="Progress" class="tw-num">@a.Progress%</td>
+                                        <td data-label="Status"><span class="tw-badge @DTIOneLink.Services.TaskWorkflow.DisplayStatus(a.Status, task.DueDate)">@DTIOneLink.Services.TaskWorkflow.DisplayLabel(a.Status, task.DueDate)</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            }
+
+            @if (latestSubmission != null)
+            {
+                <section class="tw-panel td-submission" aria-labelledby="tdSubmissionTitle">
+                    <div class="tw-panel__head">
+                        <h3 id="tdSubmissionTitle">Latest Submission</h3>
+                        <span>@(latestSubmission.Decision == "approved" ? "Approved" : latestSubmission.Decision == "returned" ? "Returned" : "Waiting for review")</span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(latestSubmission.Remarks))
+                    {
+                        <p class="tw-prose">@latestSubmission.Remarks</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(latestSubmission.Result))
+                    {
+                        <p class="tw-prose"><strong>Result:</strong> @latestSubmission.Result</p>
+                    }
+                    @if (latestSubmission.Decision == "returned" && !string.IsNullOrWhiteSpace(latestSubmission.AdminRemarks))
+                    {
+                        <blockquote class="tw-remarks"><cite>Reviewer's remarks</cite>@latestSubmission.AdminRemarks</blockquote>
+                    }
+                    <p class="tw-hint">
+                        Submitted @DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(latestSubmission.SubmittedAt).ToString("MMM d, yyyy, h:mm tt")
+                        @if (!string.IsNullOrWhiteSpace(latestSubmission.ProofFileName))
+                        {
+                            <text> · </text><a asp-controller="Employee" asp-action="DownloadProof" asp-route-submissionId="@latestSubmission.Id">@latestSubmission.ProofFileName</a>
+                        }
+                    </p>
+                </section>
+            }
+
+            <partial name="_TaskComments" model='new DTIOneLink.Models.TaskCommentsPanel(task.Id, task.Comments?.ToList() ?? new(), null, TempData["CommentDraft"] as string)' />
+        </div>
+
+        <aside class="tw-aside" aria-label="Task information and history">
+            <section class="tw-panel" aria-labelledby="tdFacts">
+                <div class="tw-panel__head"><h3 id="tdFacts">Task information</h3></div>
+                <dl class="tw-facts">
+                    <div>
+                        <dt>Assigned to</dt>
+                        <dd>@(showTeam ? $"{assignments.Count} people" : shownAssignee ?? "Unassigned")</dd>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(task.OwningDepartment))
+                    {
+                        <div><dt>Division</dt><dd>@task.OwningDepartment</dd></div>
+                    }
+                    @if (assignments.Count > 1)
+                    {
+                        <div><dt>Whole task</dt><dd id="tdMetaProgress">@task.Progress%</dd></div>
+                    }
+                    <div><dt>Created by</dt><dd>@creatorLabel</dd></div>
+                    <div><dt>Created</dt><dd>@DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(task.CreatedAt).ToString("MMM d, yyyy")</dd></div>
+                </dl>
+                @if (isOtherDivisionView)
+                {
+                    <p class="tw-note tw-view-only">This task belongs to another division. You can read it, comment, and work on any part assigned to you, but you can't change the task itself.</p>
+                }
+            </section>
+
+            <section class="tw-panel" aria-labelledby="tdHistory">
+                <div class="tw-panel__head"><h3 id="tdHistory">Activity History</h3><span>@historyEntries.Count</span></div>
+                <partial name="_TaskHistory" model="historyEntries" />
+            </section>
+        </aside>
     </div>
 </div>

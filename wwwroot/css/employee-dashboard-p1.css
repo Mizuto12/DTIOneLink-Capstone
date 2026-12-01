@@ -1,0 +1,630 @@
+/* ==========================================================
+   DTI Laguna OneLink — Employee Dashboard (Variation P1 port)
+   Source of the design: visual-prototype/variation-p1-production-
+   dashboard-fusion/assets/css/tokens.css. Each block names the
+   prototype class it was copied from.
+
+   Loaded only by Views/Employee/Index.cshtml and scoped under .p1d.
+   The calendar keeps the .ed-cal / .ed-day class names that
+   task-calendar.js looks for; their Admin/SuperAdmin styling lives
+   in employee-dashboard.css and is not affected by this file.
+   ========================================================== */
+
+/* ── Prototype tokens (:root in the prototype) ─────────────── */
+.p1d {
+    --p-indigo:        #1E4387;
+    --p-indigo-hover:  #2F5597;
+    --p-indigo-light:  #DCEBFC;   /* --indigo-lighter / --surface-alt */
+    --p-bg:            #f8f9ff;
+    --p-surface:       #ffffff;
+    --p-border:        #c5c5d2;
+    --p-border-strong: #757682;
+    --p-text:          #0b1c30;
+    --p-muted:         #444651;
+    --p-success-bg:    #dcf5e4;
+    --p-success-fg:    #166534;
+    --p-warning-bg:    #ffefd2;
+    --p-warning-fg:    #8a5000;
+    --p-danger-bg:     #fee4e2;
+    --p-danger-fg:     #b42318;
+    --p-font-head:     'Hanken Grotesk', sans-serif;
+    --p-font-body:     'Inter', sans-serif;
+
+    /* .p-content */
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px 0 16px;
+    font-family: var(--p-font-body);
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--p-text);
+}
+
+.p1d *, .p1d *::before, .p1d *::after { box-sizing: border-box; }
+
+.p1d .visually-hidden {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.p1d a:focus-visible,
+.p1d button:focus-visible,
+.p1d select:focus-visible {
+    outline: 2px solid var(--p-indigo);
+    outline-offset: 2px;
+}
+
+/* ── Upper area: overview (left) + calendar (right) ────────── */
+.p1d-upper {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 24px;
+    margin-bottom: 32px;
+}
+.p1d-main { display: flex; flex-direction: column; min-width: 0; }
+
+/* .p-page-head */
+.p1d-page-head { margin-bottom: 24px; }
+.p1d-page-head h1 {
+    margin: 0 0 4px;
+    font-family: var(--p-font-head);
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.p1d-page-head p { margin: 0; font-size: 13.5px; color: var(--p-muted); }
+
+/* ── .p-overview ───────────────────────────────────────────── */
+.p1d-overview {
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-top: 4px solid var(--p-indigo);
+    border-radius: 0 0 12px 12px;
+    overflow: hidden;
+}
+.p1d-overview--pad { padding: 16px 24px; }
+.p1d-overview--primary { display: flex; flex: 1; flex-direction: column; }
+.p1d-overview__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--p-border);
+}
+.p1d-overview__head h2 {
+    margin: 0;
+    font-family: var(--p-font-head);
+    font-size: 19px;
+    font-weight: 700;
+}
+.p1d-sub { font-size: 14px; color: var(--p-muted); }
+
+/* ── .p11-kpi-row / .p11-kpi ───────────────────────────────── */
+.p1d-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+.p1d-kpi,
+.p1d .records-overview__cards .ro-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 16px;
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-radius: 12px;
+    color: var(--p-text);
+    text-decoration: none;
+}
+a.p1d-kpi:hover { border-color: var(--p-border-strong); background: var(--p-indigo-light); }
+.p1d-kpi__icon,
+.p1d .records-overview__cards .ro-card__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    font-size: 20px;
+}
+.p1d-kpi__icon .material-symbols-outlined { font-size: 20px; }
+.p1d-kpi__value,
+.p1d .records-overview__cards .ro-card__value {
+    margin: 0;
+    font-family: var(--p-font-head);
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.1;
+}
+.p1d-kpi__label,
+.p1d .records-overview__cards .ro-card__label {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--p-muted);
+}
+.p1d-kpi--total   .p1d-kpi__icon { background: var(--p-indigo-light); color: var(--p-indigo); }
+.p1d-kpi--total   .p1d-kpi__value { color: var(--p-indigo); }
+.p1d-kpi--neutral .p1d-kpi__icon { background: var(--p-bg); color: var(--p-muted); }
+.p1d-kpi--saved   .p1d-kpi__icon { background: #e3f8ea; color: #16a34a; }
+.p1d-kpi--saved   .p1d-kpi__value { color: var(--p-success-fg); }
+.p1d-kpi--overdue .p1d-kpi__icon { background: #fee4e2; color: #dc2626; }
+.p1d-kpi--overdue .p1d-kpi__value { color: var(--p-danger-fg); }
+
+/* Records Overview tiles come from records-overview.js (.ro-card). */
+.p1d .ro-tone-total    { --ro-fg: var(--p-indigo);     --ro-bg: var(--p-indigo-light); --ro-icon: var(--p-indigo); }
+.p1d .ro-tone-due-soon { --ro-fg: var(--p-warning-fg); --ro-bg: #fff3dc;               --ro-icon: #d97706; }
+.p1d .ro-tone-overdue  { --ro-fg: var(--p-danger-fg);  --ro-bg: #fee4e2;               --ro-icon: #dc2626; }
+.p1d .ro-tone-saved    { --ro-fg: var(--p-success-fg); --ro-bg: #e3f8ea;               --ro-icon: #16a34a; }
+.p1d .records-overview__cards .ro-card__icon { background: var(--ro-bg); color: var(--ro-icon); }
+.p1d .records-overview__cards .ro-card__value { color: var(--ro-fg, var(--p-text)); }
+.p1d .records-overview__cards .ro-card__value--text { font-size: 15px; }
+.p1d .records-overview__cards .ro-card--allclear { grid-column: span 2; }
+.p1d .records-overview__cards .ro-card--skeleton .ro-card__icon { background: none; }
+.p1d .records-overview__cards .ro-skel-value { width: 36px; height: 18px; margin-bottom: 6px; }
+.p1d .records-overview__cards .ro-skel-label { width: 64px; height: 11px; }
+.p1d .records-overview__empty { margin: 0; padding: 16px 24px; color: var(--p-muted); }
+.p1d .p1d-overview .records-overview__cards { margin-bottom: 24px; }
+
+/* In the two-column layout the tiles share the calendar's height:
+   Overall progress across the top, then two by two. */
+@media (min-width: 1025px) {
+    .p1d-overview--primary .p1d-kpi-row {
+        flex: 1;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+        margin-bottom: 20px;
+    }
+    .p1d-overview--primary .p1d-kpi--total { grid-column: 1 / -1; }
+}
+
+/* ── .p-section / .p-section-head ──────────────────────────── */
+.p1d-section { margin-bottom: 32px; }
+.p1d-section__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin-bottom: 16px;
+}
+.p1d-section__head h2 {
+    margin: 0;
+    font-family: var(--p-font-head);
+    font-size: 19px;
+    font-weight: 700;
+}
+.p1d-section__note { font-weight: 400; color: var(--p-muted); }
+.p1d-section__link { font-size: 14px; color: var(--p-indigo); text-decoration: none; }
+.p1d-section__link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ── .p-kanban / .p-kcol-head / .p-kcard ───────────────────── */
+.p1d-kanban {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+.p1d-kcol { min-width: 0; }
+.p1d-kcol__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--p-indigo);
+    color: #fff;
+    font-family: var(--p-font-body);
+    font-size: 12.5px;
+    font-weight: 700;
+}
+.p1d-kcol__count {
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--p-indigo);
+    font-size: 11px;
+}
+.p1d-kcol__empty {
+    margin: 0 0 12px;
+    padding: 12px;
+    border: 1px dashed var(--p-border);
+    border-radius: 12px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--p-muted);
+}
+
+.p1d-kcard {
+    display: block;
+    margin-bottom: 12px;
+    padding: 12px;
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-radius: 12px;
+    color: var(--p-indigo);
+    text-decoration: none;
+}
+.p1d-kcard:hover { border-color: var(--p-border-strong); background: var(--p-indigo-light); }
+.p1d-kcard:hover .p1d-pill:not(.p1d-pill--high):not(.p1d-pill--medium):not(.p1d-pill--low) { background: #fff; }
+.p1d-kcard__top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.p1d-kcard__title {
+    display: block;
+    margin: 8px 0;
+    font-size: 13px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.p1d-kcard__reason {
+    display: block;
+    margin: -4px 0 8px;
+    font-size: 11.5px;
+    color: var(--p-muted);
+}
+.p1d-kcard__foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--p-muted);
+}
+.p1d-due.is-late { color: var(--p-danger-fg); font-weight: 700; }
+
+/* .p-progress-track / .p-progress-fill */
+.p1d-track {
+    display: block;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--p-border);
+}
+.p1d-track > span { display: block; height: 100%; background: var(--p-indigo); }
+.p1d-track--short { width: 100px; }
+.p1d-more { margin: 0; font-size: 12.5px; }
+
+/* .p-pill / .p-badge */
+.p1d-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--p-indigo-light);
+    color: var(--p-muted);
+    font-size: 11px;
+    font-weight: 700;
+}
+.p1d-pill--high   { background: var(--p-danger-bg);  color: var(--p-danger-fg); }
+.p1d-pill--medium { background: var(--p-warning-bg); color: var(--p-warning-fg); }
+.p1d-pill--low    { background: var(--p-success-bg); color: var(--p-success-fg); }
+
+.p1d-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.p1d-badge__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.p1d-badge--overdue { background: var(--p-danger-bg);  color: var(--p-danger-fg); }
+
+/* ── .p-overview-row / .p-overview-item (My progress) ──────── */
+.p1d-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1px; /* the background shows through as dividers at any column count */
+    margin: 0;
+    background: var(--p-border);
+}
+.p1d-strip__item {
+    display: flex;
+    flex-direction: column-reverse; /* number above its label */
+    justify-content: flex-end;
+    padding: 16px 24px;
+    background: var(--p-surface);
+}
+.p1d-strip dd { margin: 0; font-family: var(--p-font-head); font-size: 23px; font-weight: 800; }
+.p1d-strip dt { margin-top: 2px; font-size: 12px; color: var(--p-muted); }
+
+/* ==========================================================
+   Task calendar, styled in the prototype's card language
+   ========================================================== */
+.p1d-cal {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-top: 4px solid var(--p-indigo);
+    border-radius: 0 0 12px 12px;
+}
+.p1d .ed-cal { padding: 8px 12px 6px; }
+
+/* Row 1: "Calendar" | previous, month + year, next */
+.p1d .ed-cal__row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.p1d .ed-cal__label {
+    margin: 0;
+    padding-left: 4px;
+    font-family: var(--p-font-head);
+    font-size: 17px;
+    font-weight: 700;
+}
+.p1d .ed-cal__monthnav { display: flex; align-items: center; min-width: 0; }
+.p1d .ed-cal__nav {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--p-indigo);
+    cursor: pointer;
+}
+.p1d .ed-cal__nav:hover { background: var(--p-indigo-light); }
+.p1d .ed-cal__nav .material-symbols-outlined { font-size: 20px; }
+
+/* The month and year pickers read as plain text, "< November 2026 >",
+   and still open a list to jump to any month. */
+.p1d .ed-cal__pickers { display: flex; min-width: 0; }
+.p1d .ed-cal__pickers select {
+    -webkit-appearance: none;
+    appearance: none;
+    field-sizing: content;
+    min-width: 0;
+    height: 32px;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--p-indigo);
+    font-family: var(--p-font-body);
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+}
+.p1d .ed-cal__pickers select:hover { background: var(--p-indigo-light); }
+.p1d .ed-cal__pickers option { background: #fff; color: var(--p-text); }
+
+/* Row 2: Today | View Calendar */
+.p1d .ed-cal__row2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+    padding: 5px 0;
+    border-top: 1px solid var(--p-border);
+    border-bottom: 1px solid var(--p-border);
+}
+.p1d .ed-cal__today {
+    min-height: 30px;
+    padding: 4px 14px;
+    border: 1px solid var(--p-border-strong);
+    border-radius: 8px;
+    background: var(--p-surface);
+    color: var(--p-text);
+    font-family: var(--p-font-body);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.p1d .ed-cal__today:hover { background: var(--p-indigo-light); }
+.p1d .ed-cal__viewlink {
+    padding: 4px;
+    color: var(--p-indigo);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.p1d .ed-cal__viewlink:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Row 3: active month and year */
+.p1d .ed-cal__caption {
+    margin: 6px 0 0;
+    font-family: var(--p-font-head);
+    font-size: 15px;
+    font-weight: 700;
+    text-align: center;
+}
+
+/* Row 4: Sunday–Saturday grid */
+.p1d .ed-cal__weekdays,
+.p1d .ed-cal__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.p1d .ed-cal__weekdays span {
+    padding: 2px 0;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--p-muted);
+}
+.p1d .ed-cal__grid {
+    gap: 2px;
+    align-content: start;
+    min-height: 202px; /* six weeks, so 4–6 week months don't shift the page */
+}
+.p1d .ed-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--p-text);
+    font-family: var(--p-font-body);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.p1d .ed-day.is-blank { cursor: default; }
+.p1d .ed-day:hover:not(.is-blank):not(.is-selected) { background: var(--p-indigo-light); }
+.p1d .ed-day.is-today { border: 2px solid var(--p-indigo); color: var(--p-indigo); font-weight: 800; }
+.p1d .ed-day.is-selected { border-color: var(--p-indigo); background: var(--p-indigo); color: #fff; font-weight: 700; }
+/* Today and selected together: keep an inner ring so both still show. */
+.p1d .ed-day.is-today.is-selected { box-shadow: inset 0 0 0 2px #fff; }
+.p1d .ed-day__num { line-height: 1; }
+
+/* Deadline markers: dot for one task, count for several; red if any is late.
+   The slot is always present so day numbers line up. */
+.p1d .ed-day__dot { width: 6px; height: 6px; border-radius: 999px; }
+.p1d .ed-day__dot.is-due { background: var(--p-indigo-hover); }
+.p1d .ed-day__dot.is-due.is-overdue { background: var(--p-danger-fg); }
+.p1d .ed-day__dot.is-multi {
+    display: grid;
+    place-items: center;
+    width: auto;
+    min-width: 16px;
+    height: 13px;
+    margin-bottom: -4px;
+    padding: 0 4px;
+    color: #fff;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1;
+}
+.p1d .ed-day__dot.is-multi::after { content: attr(data-count); }
+.p1d .ed-day.is-selected .ed-day__dot.is-due { background: #fff; }
+.p1d .ed-day.is-selected .ed-day__dot.is-multi { color: var(--p-indigo); }
+.p1d .ed-day.is-selected .ed-day__dot.is-multi.is-overdue { color: var(--p-danger-fg); }
+
+/* Selected date's tasks. Fixed height on desktop so picking a date never
+   resizes the upper area; longer lists scroll. */
+.p1d .ed-day-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 164px;
+    overflow-y: auto;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--p-border);
+    background: var(--p-bg);
+    border-radius: 0 0 11px 11px;
+    scrollbar-width: thin;
+}
+.p1d .ed-day-panel > * { flex-shrink: 0; }
+.p1d .ed-day-panel__date { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--p-indigo); }
+.p1d .ed-day-panel__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 20px 12px;
+    border: 1px dashed var(--p-border);
+    border-radius: 12px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--p-muted);
+}
+.p1d .ed-day-panel__empty .material-symbols-outlined { font-size: 22px; color: var(--p-indigo); }
+.p1d .ed-day-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.p1d .ed-day-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--p-border);
+    border-radius: 12px;
+    background: var(--p-surface);
+    color: var(--p-text);
+    text-decoration: none;
+}
+.p1d .ed-day-item:hover { border-color: var(--p-border-strong); background: var(--p-indigo-light); }
+.p1d .ed-day-item:focus-visible { outline-offset: -2px; }
+.p1d .ed-day-item__name { font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--p-indigo); overflow-wrap: anywhere; }
+.p1d .ed-day-item__sub { font-size: 12px; overflow-wrap: anywhere; }
+.p1d .ed-day-item__meta,
+.p1d .ed-day-item__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11.5px; color: var(--p-muted); }
+.p1d .ed-day-item__foot { justify-content: space-between; }
+.p1d .ed-day-item__open { color: var(--p-indigo); font-weight: 700; }
+.p1d .ed-day-item__badge {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--p-indigo-light);
+    color: var(--p-indigo);
+    font-size: 11px;
+    font-weight: 700;
+}
+.p1d .ed-day-item__badge.is-overdue { background: var(--p-danger-bg); color: var(--p-danger-fg); }
+.p1d .ed-overdue-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--p-danger-fg);
+}
+
+/* ── Responsive ────────────────────────────────────────────── */
+@media (max-width: 1180px) {
+    .p1d-upper { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
+    .p1d .ed-cal { padding-left: 8px; padding-right: 8px; }
+}
+
+/* Sidebar becomes a drawer at 1024px (adminlayout.css). Stack in DOM
+   order: overview, calendar, then the ledger. */
+@media (max-width: 1024px) {
+    .p1d-upper { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .p1d .ed-day-panel { height: auto; max-height: 340px; }
+    .p1d .ed-cal__grid { min-height: 0; }
+    .p1d .ed-day { height: 44px; }
+    .p1d-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .p1d-strip__item:last-child { grid-column: span 2; }
+}
+
+@media (max-width: 480px) {
+    .p1d { padding-top: 16px; }
+    .p1d-kanban { grid-template-columns: minmax(0, 1fr); }
+    .p1d-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .p1d-kpi, .p1d .records-overview__cards .ro-card { padding: 12px; }
+    .p1d-kpi__value, .p1d .records-overview__cards .ro-card__value { font-size: 19px; }
+    .p1d-overview__head { padding: 16px; }
+    .p1d-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .p1d-strip__item { padding: 12px 16px; }
+    .p1d-strip__item:last-child { grid-column: 1 / -1; }
+    /* Let Saved Masterlists sit beside Total Records when the
+       full-width "All clear" tile would otherwise leave a hole. */
+    .p1d .records-overview__cards { grid-auto-flow: row dense; }
+}
+
+@media (max-width: 390px) {
+    .p1d-kpi-row { gap: 8px; }
+    .p1d-kpi, .p1d .records-overview__cards .ro-card { gap: 8px; padding: 8px 12px; }
+    .p1d-kpi__icon, .p1d .records-overview__cards .ro-card__icon { width: 32px; height: 32px; font-size: 17px; }
+    .p1d-kpi__icon .material-symbols-outlined { font-size: 17px; }
+    .p1d-kpi__value, .p1d .records-overview__cards .ro-card__value { font-size: 17px; }
+    .p1d-kpi__label, .p1d .records-overview__cards .ro-card__label { font-size: 11px; }
+    .p1d .ed-cal { padding-left: 6px; padding-right: 6px; }
+    .p1d .ed-cal__label { padding-left: 2px; font-size: 15px; }
+    .p1d .ed-cal__nav { width: 28px; }
+}

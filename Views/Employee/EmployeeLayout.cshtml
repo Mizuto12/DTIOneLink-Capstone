@@ -15,6 +15,7 @@
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body data-live-refresh="@(ViewData["LiveRefresh"] is true ? "" : null)">
+    @await Html.PartialAsync("_ToastHost")
 
     @await Html.PartialAsync("_AppTopbar")
 
@@ -32,11 +33,20 @@
             </a>
 
             <a asp-controller="Employee" asp-action="TaskManagement"
-               class="nav-item @(IsActive("Employee") && !IsActiveAction("Employee", "Index") ? "active" : "")">
+               class="nav-item @(IsActive("Employee") && !IsActiveAction("Employee", "Index") && !IsActiveAction("Employee", "Calendar") ? "active" : "")">
                 <span class="material-symbols-outlined">assignment</span>
                 <span>Task Management</span>
             </a>
 
+            @* Calendar (Employee/Calendar) is not its own module — it's
+               dropped from the sidebar (P16.9) and reached instead from the
+               Dashboard's "Upcoming deadlines" widget ("View full calendar").
+               The page itself and its controller action are unchanged. *@
+
+            @* Digital Locker is now a tab inside Records Management
+               (Views/Records/Index.cshtml / FileBrowser.cshtml), not a
+               separate nav destination — it's a personal view over this
+               user's own records, not a distinct module. *@
             <a asp-controller="Records" asp-action="Index"
                class="nav-item @(IsActive("Records") ? "active" : "")">
                 <span class="material-symbols-outlined">folder_open</span>
@@ -61,11 +71,12 @@
     <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
 
     <!-- ══════════════ MAIN CONTENT ══════════════ -->
-    <main class="main-content">
+    <main class="main-content" id="main-content" tabindex="-1">
         @RenderBody()
     </main>
 
     @await Html.PartialAsync("_AppScripts")
+    @await Html.PartialAsync("_ToastFromTempData")
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

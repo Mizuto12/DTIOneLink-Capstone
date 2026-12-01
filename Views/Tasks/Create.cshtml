@@ -7,10 +7,12 @@
 }
 @section Styles {
     <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tasks-create.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/help-hint.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/chip-recipient-input.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/notice-dialog.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/task-workspace.css" asp-append-version="true" />
 }
 
 <!-- ── The real Task Management list, behind the form ───── -->
@@ -22,22 +24,18 @@
     </div>
 }
 
-<!-- ── Create Task Modal (native dialog, opened by tasks-create.js) ──
-     Laid out like composing an email: To (who it's sent to) / Subject
-     (task name) / a toolbar for the metadata that doesn't have an email
-     equivalent (priority, due date, repeat, review) / Body (description) /
-     Subtasks kept visually secondary beneath the body, same as an
-     attachments strip would be, since breaking the directive down isn't
-     the primary thing being composed. -->
-<dialog class="modal-overlay" id="createTaskModal" aria-labelledby="modalTitle"
+@* P34: one page of sections in the order the work is decided: what the task
+   is, who gets it, how it breaks down, when it is due, and how it is checked.
+   Opened as a dialog over the task list by tasks-create.js. *@
+<dialog class="modal-overlay tm1 tm1-create" id="createTaskModal" aria-labelledby="modalTitle"
         data-close-url="@Url.Action("Index", "Tasks")">
-    <div class="modal">
+    <div class="modal tw">
 
         <!-- Header -->
         <div class="modal-header">
             <div>
                 <h2 class="modal-title" id="modalTitle">Create New Task</h2>
-                <p class="modal-sub">Assign a new operational task to one or more team members.</p>
+                <p class="modal-sub">Describe the task, choose who gets it, then set the date. Fields marked <span aria-hidden="true">*</span><span class="visually-hidden">with a star</span> are required.</p>
             </div>
             <a asp-controller="Tasks" asp-action="Index" class="modal-close" aria-label="Close">
                 <span class="material-symbols-outlined">close</span>
@@ -48,243 +46,204 @@
         <div class="modal-body">
             @if (!ViewData.ModelState.IsValid)
             {
-                <div class="validation-summary">
+                <div class="validation-summary" role="alert" tabindex="-1" id="taskFormValidationSummary">
                     <span class="material-symbols-outlined">error</span>
                     <div asp-validation-summary="All" class="validation-errors"></div>
                 </div>
+                <script>
+                    // Cycle 13: this is a full-page re-render after a failed
+                    // POST, not a live DOM insertion — role="alert" alone
+                    // isn't reliably announced on a fresh page load by every
+                    // screen reader, so focus is moved here explicitly too.
+                    document.getElementById("taskFormValidationSummary")?.focus();
+                </script>
             }
             <form id="taskForm" asp-controller="Tasks" asp-action="Create" method="post" novalidate>
                 @Html.AntiForgeryToken()
 
+                <section class="tw-section" aria-labelledby="ctInfo">
+                    <div class="tw-section__intro">
+                        <h3 id="ctInfo">Task information</h3>
+                        <p>What needs to be done.</p>
+                    </div>
+                    <div class="tw-fields">
+                        <div class="tw-field tw-field--full">
+                            <label class="tw-label" for="taskName">Task name <span class="tw-required" aria-hidden="true">*</span></label>
+                            <input class="tw-input" id="taskName" asp-for="TaskName" type="text" data-capitalize="title"
+                                   autocomplete="off" aria-required="true" placeholder="e.g. MSME Development Seminar Coordination" />
+                            <span asp-validation-for="TaskName" class="tw-error field-error"></span>
+                        </div>
+                        <div class="tw-field tw-field--full">
+                            <label class="tw-label" for="description">Description and instructions <span class="tw-required" aria-hidden="true">*</span></label>
+                            <textarea class="tw-input" id="description" asp-for="Description" rows="5" data-capitalize="sentence" aria-required="true"
+                                      placeholder="Describe the scope, objectives, and any specific requirements..."></textarea>
+                            <span asp-validation-for="Description" class="tw-error field-error"></span>
+                        </div>
+                        <fieldset class="tw-field tw-field--full" style="border:0;padding:0;">
+                            <legend class="tw-label">Priority <span class="tw-required" aria-hidden="true">*</span></legend>
+                            <div class="tw-choices">
+                                <label class="tw-choice"><input type="radio" asp-for="Priority" value="low" /><span>Low</span></label>
+                                <label class="tw-choice"><input type="radio" asp-for="Priority" value="medium" checked /><span>Medium</span></label>
+                                <label class="tw-choice"><input type="radio" asp-for="Priority" value="high" /><span>High</span></label>
+                            </div>
+                            <span asp-validation-for="Priority" class="tw-error field-error"></span>
+                        </fieldset>
+                        @if (ViewBag.CanCreateMainTask == true)
+                        {
+                            <fieldset class="tw-field tw-field--full" style="border:0;padding:0;" aria-describedby="ctTypeHelp">
+                                <legend class="tw-label">Task type <span class="tw-required" aria-hidden="true">*</span></legend>
+                                <div class="tw-choices tw-choices--cards" id="taskTypeRow">
+                                    <label class="tw-choice">
+                                        <input type="radio" asp-for="TaskType" value="direct-admin" />
+                                        <span><b>Direct Admin</b><small>One or more Admins do the work themselves.</small></span>
+                                    </label>
+                                    <label class="tw-choice">
+                                        <input type="radio" asp-for="TaskType" value="department-directive" />
+                                        <span><b>Department</b><small>One Admin gets it and assigns their division.</small></span>
+                                    </label>
+                                    <label class="tw-choice">
+                                        <input type="radio" asp-for="TaskType" value="whole-office" />
+                                        <span><b>Whole Office</b><small>Everyone gets and submits their own copy.</small></span>
+                                    </label>
+                                </div>
+                                <p class="tw-hint" id="ctTypeHelp">This decides who it goes to. Only a Department task can be split into subtasks.</p>
+                                <span asp-validation-for="TaskType" class="tw-error field-error"></span>
+                            </fieldset>
+                        }
+                    </div>
+                </section>
+
                 @if (ViewBag.CanCreateMainTask == true)
                 {
-                    <!-- Task Type — the mode switch, its own row/label (not
-                         folded into "To" — Task Type isn't a recipient, it's
-                         how the task is sent). -->
-                    <div class="compose-to-row">
-                        <span class="compose-to-row__label">Task Type</span>
-                        <div class="compose-to-row__fields">
-                            <div class="field-group">
-                                <span class="field-label">
-                                    TASK TYPE <span class="required-star">*</span>
-                                    <button type="button" class="help-hint" aria-label="What's the difference between task types?" aria-expanded="false"
-                                            data-help-text="Direct Admin Task: one Admin does the work themselves. Department Directive: sent to a division, whose Admin then assigns it to employees. Whole Office: every active staff member gets and submits their own copy.">?</button>
-                                </span>
-                                <div class="priority-row" id="taskTypeRow">
-                                    <label class="priority-option">
-                                        <input type="radio" asp-for="TaskType" value="direct-admin" />
-                                        <div class="priority-pill">
-                                            <span class="material-symbols-outlined">badge</span>
-                                            <span>Direct Admin</span>
-                                        </div>
-                                    </label>
-                                    <label class="priority-option">
-                                        <input type="radio" asp-for="TaskType" value="department-directive" />
-                                        <div class="priority-pill">
-                                            <span class="material-symbols-outlined">folder</span>
-                                            <span>Department</span>
-                                        </div>
-                                    </label>
-                                    <label class="priority-option">
-                                        <input type="radio" asp-for="TaskType" value="whole-office" />
-                                        <div class="priority-pill">
-                                            <span class="material-symbols-outlined">groups</span>
-                                            <span>Whole Office</span>
-                                        </div>
-                                    </label>
-                                </div>
-                                <span asp-validation-for="TaskType" class="field-error"></span>
-                                <p class="modal-sub" style="margin-top:4px;">
-                                    Only a Department Directive breaks into subtasks — a Direct Admin Task or Whole Office task is worked and submitted directly by its assignee(s), so there's nothing to break down.
-                                </p>
-                            </div>
+                    <section class="tw-section" aria-labelledby="ctAssign">
+                        <div class="tw-section__intro">
+                            <h3 id="ctAssign">Assignment</h3>
+                            <p>Who receives the task.</p>
                         </div>
-                    </div>
-
-                    <!-- To — who it goes to. Hidden entirely for Whole Office,
-                         which has no single recipient (the note below explains
-                         that instead). Target Department is no longer its own
-                         choice — picking who to send to already determines
-                         the department (ValidateResponsibleAdminAsync still
-                         checks this server-side either way). -->
-                    <div class="compose-to-row" id="toRow">
-                        <span class="compose-to-row__label">To</span>
-                        <div class="compose-to-row__fields">
-                            <!-- Department Directive: one Admin (every active
-                                 Admin, each already labeled with their own
-                                 department). OwningDepartment (hidden) is
-                                 filled in from whichever Admin is picked. -->
-                            <div class="field-group" id="sendToGroup">
-                                <label class="field-label" for="responsibleAdmin">SEND TO <span class="required-star">*</span></label>
-                                <div class="select-wrap">
-                                    <select class="pill-input" id="responsibleAdmin" asp-for="ResponsibleAdminUserId">
-                                        <option value="">Select who this goes to</option>
-                                        @foreach (var admin in (IEnumerable<DTIOneLink.Models.User>)ViewBag.ResponsibleAdmins)
-                                        {
-                                            <option value="@admin.Id" data-department="@admin.Department">@admin.FullName (@admin.Department)</option>
-                                        }
-                                    </select>
-                                    <span class="material-symbols-outlined select-icon">expand_more</span>
-                                </div>
-                                <span asp-validation-for="ResponsibleAdminUserId" class="field-error"></span>
+                        <div class="tw-fields" id="toRow">
+                            @* Department: one Admin. The hidden division follows the
+                               Admin picked (checked again on the server). *@
+                            <div class="tw-field tw-field--full" id="sendToGroup">
+                                <label class="tw-label" for="responsibleAdmin">Send to <span class="tw-required" aria-hidden="true">*</span></label>
+                                <select class="tw-input" id="responsibleAdmin" asp-for="ResponsibleAdminUserId" aria-required="true" aria-describedby="ctSendToSummary">
+                                    <option value="">Select who this goes to</option>
+                                    @foreach (var admin in (IEnumerable<DTIOneLink.Models.User>)ViewBag.ResponsibleAdmins)
+                                    {
+                                        <option value="@admin.Id" data-department="@admin.Department">@admin.FullName (@admin.Department)</option>
+                                    }
+                                </select>
+                                <p class="tw-hint" id="ctSendToSummary" aria-live="polite">Their division becomes the task's division.</p>
+                                <span asp-validation-for="ResponsibleAdminUserId" class="tw-error field-error"></span>
                                 <input type="hidden" id="targetDepartment" asp-for="OwningDepartment" />
                             </div>
 
-                            <!-- Direct Admin Task: one or more Admins, any
-                                 department (picking across departments is the
-                                 point). Each gets their own copy to work
-                                 themselves, same as a multi-assignee employee
-                                 task. A Gmail/Outlook-style "To" field: type a
-                                 name or email, pick from the suggestions,
-                                 selections become removable chips
-                                 (chip-recipient-input.js). The hidden
-                                 <input name="DirectAdminUserIds"> each chip
-                                 carries is the only thing the server ever
-                                 sees — same List<int> model binding as a
-                                 native <select multiple> would have posted. -->
-                            <div class="field-group" id="directAdminGroup" style="display:none">
-                                <label class="field-label" for="directAdminChipText">SEND TO <span class="required-star">*</span></label>
+                            @* Direct Admin: one or more Admins, from any division. Each
+                               chip carries the hidden DirectAdminUserIds the server
+                               reads (chip-recipient-input.js). *@
+                            <div class="tw-field tw-field--full" id="directAdminGroup" style="display:none">
+                                <label class="tw-label" for="directAdminChipText">Send to <span class="tw-required" aria-hidden="true">*</span></label>
                                 <div class="chip-input" data-chip-input data-chip-name="DirectAdminUserIds"
                                      data-chip-options="directAdminOptionsData"
                                      data-chip-selected="@string.Join(",", Model.DirectAdminUserIds)">
                                     <div class="chip-input-chips" data-chip-chips></div>
                                     <input type="text" id="directAdminChipText" class="chip-input-text" data-chip-text
-                                           placeholder="Type a name or email…" autocomplete="off"
-                                           role="combobox" aria-expanded="false" aria-autocomplete="list" aria-haspopup="listbox" />
-                                    <div class="chip-input-suggestions" data-chip-suggestions role="listbox" hidden></div>
+                                           placeholder="Type a name or email…" autocomplete="off" aria-describedby="ctChipHelp ctChipSummary"
+                                           role="combobox" aria-expanded="false" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="directAdminSuggestions" />
+                                    <div class="chip-input-suggestions" id="directAdminSuggestions" data-chip-suggestions role="listbox" aria-label="Matching Admins" hidden></div>
                                 </div>
-                                <p class="modal-sub" style="margin-top:4px;">Start typing a name or email address to find and add Admins.</p>
-                                <span asp-validation-for="DirectAdminUserIds" class="field-error"></span>
+                                <p class="tw-hint" id="ctChipSummary" data-chip-summary aria-live="polite"></p>
+                                <p class="tw-hint" id="ctChipHelp">Type to search, then press Enter to add. Backspace removes the last one.</p>
+                                <span asp-validation-for="DirectAdminUserIds" class="tw-error field-error"></span>
                                 <script type="application/json" id="directAdminOptionsData">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(
                                     ((IEnumerable<DTIOneLink.Models.User>)ViewBag.ResponsibleAdmins)
                                         .Select(a => new { id = a.Id, name = a.FullName, email = a.Email, department = a.Department })))</script>
                             </div>
 
-                            <p class="modal-sub" id="wholeOfficeNote" data-count="@ViewBag.WholeOfficeCount" hidden>
-                                Every active Division Chief and employee (@ViewBag.WholeOfficeCount people) gets this task and submits their own. You review each submission.
+                            <p class="tw-field tw-field--full tw-note" id="wholeOfficeNote" data-count="@ViewBag.WholeOfficeCount" hidden>
+                                Every active Division Chief and employee (@ViewBag.WholeOfficeCount people) gets this task and submits their own. You review each submission. You'll be asked to confirm before it is sent.
                             </p>
                         </div>
-                    </div>
+                    </section>
+
+                    @* Department only; ignored by the server for the other types. *@
+                    <section class="tw-section" id="subtasksFieldGroup" aria-labelledby="ctSubtasks">
+                        <div class="tw-section__intro">
+                            <h3 id="ctSubtasks">Subtasks</h3>
+                            <p>Optional. You can also add them later.</p>
+                        </div>
+                        <div class="compose-subtasks">
+                            <div class="subtask-list-header" aria-hidden="true">
+                                <span>Subtask name</span>
+                                <span>% of progress</span>
+                            </div>
+                            @{
+                                // Keeps typed subtasks when another field is rejected.
+                                var subtaskNamesForRepopulate = Model.SubtaskNames ?? new List<string>();
+                                var subtaskWeightsForRepopulate = Model.SubtaskWeights ?? new List<int>();
+                                var subtaskPairsJson = System.Text.Json.JsonSerializer.Serialize(
+                                    subtaskNamesForRepopulate.Select((n, i) => new
+                                    {
+                                        name = n,
+                                        weight = i < subtaskWeightsForRepopulate.Count ? subtaskWeightsForRepopulate[i] : DTIOneLink.Services.TaskWorkflow.DefaultSubtaskWeight
+                                    }));
+                            }
+                            <div id="subtaskList" class="subtask-list" data-subtasks="@subtaskPairsJson"></div>
+                            <button type="button" id="addSubtaskBtn" class="tw-btn tw-btn--small">
+                                <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>Add subtask
+                            </button>
+                            <p id="subtaskWeightTotal" class="subtask-weight-total" aria-live="polite"></p>
+                            <p class="tw-hint">Each percentage is that subtask's direct share of the whole task: one worth 5% moves it 5 points when done. Together they can't pass 100%. You assign people to subtasks after creating the task, by editing each one.</p>
+                        </div>
+                    </section>
                 }
 
-                <!-- "Subject" — the task name. -->
-                <div class="compose-subject">
-                    <label class="compose-subject__label" for="taskName">Subject</label>
-                    <div style="flex:1; min-width:0;">
-                        <input class="compose-subject__input" id="taskName" asp-for="TaskName" type="text" data-capitalize="title"
-                               autocomplete="off" placeholder="e.g. MSME Development Seminar Coordination" />
-                        <span asp-validation-for="TaskName" class="field-error"></span>
+                <section class="tw-section" aria-labelledby="ctSchedule">
+                    <div class="tw-section__intro">
+                        <h3 id="ctSchedule">Schedule</h3>
+                        <p>Philippine time.</p>
                     </div>
-                </div>
-
-                <!-- Toolbar — the metadata an email has no equivalent for. -->
-                <div class="compose-toolbar">
-                    <div class="compose-toolbar__item">
-                        <label class="field-label" for="dueDate">DUE DATE <span class="required-star">*</span></label>
-                        <div class="select-wrap compose-toolbar__due">
-                            <input class="pill-input" id="dueDate" asp-for="DueDate" type="datetime-local" />
-                            <span class="material-symbols-outlined select-icon">calendar_today</span>
+                    <div class="tw-fields">
+                        <div class="tw-field">
+                            <label class="tw-label" for="dueDate">Due date <span class="tw-required" aria-hidden="true">*</span></label>
+                            <input class="tw-input" id="dueDate" asp-for="DueDate" type="datetime-local" aria-required="true" />
+                            <span asp-validation-for="DueDate" class="tw-error field-error"></span>
                         </div>
-                        <span asp-validation-for="DueDate" class="field-error"></span>
-                    </div>
-                    <div class="compose-toolbar__item">
-                        <label class="field-label" for="recurrence">REPEAT</label>
-                        <div class="select-wrap compose-toolbar__repeat">
-                            <select class="pill-input" id="recurrence" asp-for="Recurrence">
+                        <div class="tw-field">
+                            <label class="tw-label" for="recurrence">Repeat</label>
+                            <select class="tw-input" id="recurrence" asp-for="Recurrence">
                                 <option value="">Does Not Repeat</option>
                                 <option value="daily">Every Day</option>
                                 <option value="weekly">Every Week</option>
                                 <option value="monthly">Every Month</option>
                                 <option value="quarterly">Every Quarter</option>
                             </select>
-                            <span class="material-symbols-outlined select-icon">expand_more</span>
+                            <span asp-validation-for="Recurrence" class="tw-error field-error"></span>
                         </div>
-                        <span asp-validation-for="Recurrence" class="field-error"></span>
                     </div>
-                    <div class="compose-toolbar__item compose-toolbar__item--grow">
-                        <span class="field-label">PRIORITY LEVEL <span class="required-star">*</span></span>
-                        <div class="priority-row">
-                            <label class="priority-option">
-                                <input type="radio" asp-for="Priority" value="low" />
-                                <div class="priority-pill">
-                                    <span class="priority-dot dot-low"></span>
-                                    <span>Low</span>
-                                </div>
-                            </label>
-                            <label class="priority-option">
-                                <input type="radio" asp-for="Priority" value="medium" checked />
-                                <div class="priority-pill">
-                                    <span class="priority-dot dot-medium"></span>
-                                    <span>Medium</span>
-                                </div>
-                            </label>
-                            <label class="priority-option">
-                                <input type="radio" asp-for="Priority" value="high" />
-                                <div class="priority-pill">
-                                    <span class="priority-dot dot-high"></span>
-                                    <span>High</span>
-                                </div>
-                            </label>
-                        </div>
-                        <span asp-validation-for="Priority" class="field-error"></span>
+                </section>
+
+                <section class="tw-section" aria-labelledby="ctReview">
+                    <div class="tw-section__intro">
+                        <h3 id="ctReview">Submission and review</h3>
+                        <p>How finished work is checked.</p>
                     </div>
-                    <div class="compose-toolbar__item">
-                        <span class="field-label">&nbsp;</span>
-                        <label class="compose-toolbar__review">
-                            <input type="checkbox" asp-for="RequiresReview" />
-                            Requires review before completion
+                    <div>
+                        <label class="tw-check">
+                            <input type="checkbox" asp-for="RequiresReview" aria-describedby="ctReviewHelp" />
+                            <span>Requires review before completion</span>
                         </label>
+                        <p class="tw-hint" id="ctReviewHelp">If you turn this off, submitting proof completes the task with no review. This can't be changed after the task is created.</p>
+                        <p class="tw-hint">Proof is a PDF, DOCX, XLSX, JPG or PNG file up to 10 MB. It can be submitted once progress reaches @(DTIOneLink.Services.TaskWorkflow.MinProgressToSubmitProof)%, or at any time after work is returned for correction.</p>
                     </div>
-                </div>
-                <p class="modal-sub">
-                    Unchecked: submitting proof completes the task directly — no Admin decision needed.
-                    Can't be changed after the task is created.
-                </p>
-
-                <!-- "Body" — the task description. -->
-                <div class="field-group">
-                    <label class="field-label" for="description">TASK DESCRIPTION <span class="required-star">*</span></label>
-                    <textarea class="compose-body__input" id="description" asp-for="Description" rows="5" data-capitalize="sentence"
-                              placeholder="Describe the task scope, objectives, and any specific requirements..."></textarea>
-                    <span asp-validation-for="Description" class="field-error"></span>
-                </div>
-
-                @if (ViewBag.CanCreateMainTask == true)
-                {
-                    <!-- Subtasks — optional, plain-text breakdown. Only applies to a
-                         Department Directive; hidden via JS for Direct Admin Task and
-                         ignored server-side if submitted anyway (see TasksController).
-                         Kept visually secondary to the Subject/Body above it. -->
-                    <div class="compose-subtasks" id="subtasksFieldGroup">
-                        <p class="compose-subtasks__label">SUBTASKS (OPTIONAL)</p>
-                        <div class="subtask-list-header">
-                            <span>Subtask name</span>
-                            <span>% of progress</span>
-                        </div>
-                        <div id="subtaskList" class="subtask-list"></div>
-                        <button type="button" id="addSubtaskBtn" class="subtask-add-btn">
-                            <span class="material-symbols-outlined">edit_note</span>
-                            Add subtask
-                        </button>
-                        <p class="modal-sub" style="margin-top:8px;">
-                            Each subtask's percentage is its direct share of this directive's overall progress —
-                            e.g. a subtask worth 5% moves the whole directive 5 points once it's done.
-                            All subtasks together can't add up to more than 100%.
-                        </p>
-                        <p id="subtaskWeightTotal" class="subtask-weight-total"></p>
-                        <p class="modal-sub" style="margin-top:8px;">Optional — break this down now, or add subtasks later.</p>
-                    </div>
-                }
+                </section>
             </form>
         </div>
 
         <!-- Footer -->
         <div class="modal-footer">
-            <a asp-controller="Tasks" asp-action="Index" class="btn-cancel">Cancel</a>
-            <button class="btn-create" id="createBtn" type="submit" form="taskForm">
-                <span class="material-symbols-outlined"
-                      style="font-variation-settings:'FILL' 1; font-size:20px;">edit_note</span>
-                Create Task
+            <a asp-controller="Tasks" asp-action="Index" class="tw-btn">Cancel</a>
+            <button class="tw-btn tw-btn--primary" id="createBtn" type="submit" form="taskForm">
+                <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>Create Task
             </button>
         </div>
 
@@ -391,10 +350,19 @@
             var adminSelect = document.getElementById('responsibleAdmin');
             var departmentField = document.getElementById('targetDepartment');
             if (adminSelect && departmentField) {
-                adminSelect.addEventListener('change', function () {
+                var sendToSummary = document.getElementById('ctSendToSummary');
+                var showSendTo = function () {
                     var chosen = adminSelect.options[adminSelect.selectedIndex];
-                    departmentField.value = chosen ? (chosen.getAttribute('data-department') || '') : '';
-                });
+                    var division = chosen && chosen.value ? (chosen.getAttribute('data-department') || '') : '';
+                    departmentField.value = division;
+                    if (sendToSummary) {
+                        sendToSummary.textContent = division
+                            ? chosen.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim() + ' will be the Responsible Admin. Task division: ' + division + '.'
+                            : 'Their division becomes the task\u2019s division.';
+                    }
+                };
+                adminSelect.addEventListener('change', showSendTo);
+                if (adminSelect.value) showSendTo();
             }
         })();
     </script>

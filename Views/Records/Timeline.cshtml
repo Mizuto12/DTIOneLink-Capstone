@@ -1,4 +1,5 @@
 @model DTIOneLink.Models.RecordTimelineViewModel
+@using DTIOneLink.Services
 @{
     var userRole = Context.Session.GetString("UserRole");
     Layout = userRole == "SuperAdmin"
@@ -6,35 +7,226 @@
         : userRole == "Admin"
             ? "~/Views/Admin/AdminLayout.cshtml"
             : "~/Views/Employee/EmployeeLayout.cshtml";
-    ViewData["Title"] = "Record History";
+    ViewData["Title"] = "Record Details";
 
-    // Same slug rule as records.js's status pill on the list page
-    // (lowercase, spaces to hyphens), so this page picks up the exact
-    // same .status-{slug} color records.css already defines — this used
-    // to render as a flat, uncolored badge instead.
-    var statusSlug = System.Text.RegularExpressions.Regex.Replace(
-        (Model.CurrentStatus ?? "Retention").Trim().ToLowerInvariant(), @"\s+", "-");
+    // Same slug rule as the list's status pill (records-common.js).
+    var status = string.IsNullOrWhiteSpace(Model.CurrentStatus) ? RecordDisposalWorkflow.Retention : Model.CurrentStatus;
+    var statusSlug = System.Text.RegularExpressions.Regex.Replace(status.Trim().ToLowerInvariant(), @"\s+", "-");
+
+    // The NAP disposal pipeline in order. Archived is a branch off it, not a step.
+    var steps = new[]
+    {
+        RecordDisposalWorkflow.Retention, RecordDisposalWorkflow.Disposal, RecordDisposalWorkflow.DisposalRequested,
+        RecordDisposalWorkflow.AwaitingNapAuthority, RecordDisposalWorkflow.AuthorizedForDisposal, RecordDisposalWorkflow.Disposed,
+    };
+    var currentStep = Array.IndexOf(steps, status);
+    var hasNext = RecordDisposalWorkflow.AllowedNextStatuses(status).Length > 0;
+    var authority = Model.Events.LastOrDefault(e => !string.IsNullOrWhiteSpace(e.AuthorityReference));
+
+    string Size(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024):0.#} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+    string When(DateTime utc) => TimeZoneHelper.ToPhilippineTime(utc).ToString("MMM d, yyyy, h:mm tt");
+    var due = Model.RetentionDueDate?.ToString("MMMM d, yyyy");
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/records.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/help-hint.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/records-p1.css" asp-append-version="true">
 }
 
-<main class="records-page">
+@* Port of variation-p1 record-timeline.html: details, disposal lifecycle,
+   PD approval, attachments and history. The route (/Records/Timeline/{id})
+   is the former history page's. Every action here is also checked by the
+   server; the page only shows the ones this viewer may use. *@
+<div class="records-page rp1 rp1-details" id="record-details"
+     data-record-id="@Model.RecordId" data-code="@Model.Code" data-status="@status"
+     data-can-dispose="@(Model.CanDispose ? "true" : "false")"
+     data-attachment-count="@Model.Attachments.Count">
 
-    <section class="card">
-        <p class="page-eyebrow">@Model.Code</p>
-        <h2 class="card-title">@Model.Title</h2>
-        <p class="card-desc">Current status: <span class="status-pill status-@statusSlug">@Model.CurrentStatus</span></p>
+    <nav class="rp1-breadcrumb" aria-label="Breadcrumb">
+        <a asp-controller="Records" asp-action="Index">← Back to Records</a>
+    </nav>
+
+    <div class="rp1-details__head">
+        <div>
+            <p class="rp1-details__code">@Model.Code</p>
+            <h2 class="rp1-details__title">@Model.Title</h2>
+            <p class="rp1-details__badges">
+                <span class="status-pill status-@statusSlug" id="record-status-pill">@status</span>
+                @if (Model.RetentionState == "ended")
+                {
+                    <span class="rp1-flag rp1-flag--ended">Retention ended — review for disposal</span>
+                }
+                else if (Model.RetentionState == "due-soon")
+                {
+                    <span class="rp1-flag rp1-flag--soon">Retention ends within 6 months</span>
+                }
+            </p>
+        </div>
+        @if (Model.CanEdit)
+        {
+            <div class="rp1-details__actions">
+                <button type="button" class="btn btn-primary" id="record-edit-btn">
+                    <span class="material-symbols-outlined" aria-hidden="true">edit</span> Edit
+                </button>
+                <button type="button" class="btn btn-outline rp1-btn-danger" id="record-delete-btn">
+                    <span class="material-symbols-outlined" aria-hidden="true">delete</span> Delete
+                </button>
+            </div>
+        }
+    </div>
+
+    <section class="card" aria-labelledby="details-info-title">
+        <h3 class="card-title" id="details-info-title">Record Information</h3>
+        <dl class="rp1-meta">
+            <div><dt>Code</dt><dd>@Model.Code</dd></div>
+            <div><dt>Medium</dt><dd>@Model.Medium</dd></div>
+            <div><dt>Physical File Location</dt><dd>@Model.Location</dd></div>
+            <div><dt>Period Covered</dt><dd>@Model.PeriodCovered</dd></div>
+            <div><dt>Filing System</dt><dd>@Model.FilingSystem</dd></div>
+            <div><dt>Access Control</dt><dd>@Model.AccessControl</dd></div>
+            <div>
+                <dt>Retention Due</dt>
+                <dd>
+                    @(due ?? "No end date")
+                    @if (due == null && !string.IsNullOrWhiteSpace(Model.RetentionPeriod))
+                    {
+                        <span class="rp1-muted"> (@Model.RetentionPeriod)</span>
+                    }
+                </dd>
+            </div>
+            <div><dt>Division</dt><dd>@(string.IsNullOrWhiteSpace(Model.OwningDepartment) ? "No division recorded" : Model.OwningDepartment)</dd></div>
+            <div><dt>Logged by</dt><dd>@(Model.LoggedByName ?? "Unknown")</dd></div>
+        </dl>
     </section>
 
-    <section class="card">
+    <section class="card" aria-labelledby="details-lifecycle-title">
+        <div class="rp1-card-head">
+            <div class="rp1-title-row">
+                <h3 class="card-title" id="details-lifecycle-title">Records Disposal Lifecycle</h3>
+                <button type="button" class="help-hint" aria-label="How does disposal work?" aria-expanded="false"
+                        data-help-text="Disposal follows the National Archives of the Philippines (NAP) process. A record can only move to a status the system allows next. NAP's authority to dispose is separate from the Provincial Director's approval.">?</button>
+            </div>
+        </div>
+
+        <ol class="rp1-steps" aria-label="Disposal steps">
+            @for (var i = 0; i < steps.Length; i++)
+            {
+                <li class="rp1-step @(i == currentStep ? "is-current" : currentStep > i ? "is-done" : "")" aria-current="@(i == currentStep ? "step" : null)">@steps[i]</li>
+            }
+        </ol>
+        @if (status == RecordDisposalWorkflow.Archived)
+        {
+            <p class="rp1-note">This record is <strong>Archived</strong>: kept for its permanent value instead of being disposed of. Archived is not a step in the disposal line, and it is not the same as Disposed.</p>
+        }
+        else if (status == RecordDisposalWorkflow.Disposed)
+        {
+            <p class="rp1-note">This record is <strong>Disposed</strong>. This is final. It cannot be restored or archived.</p>
+        }
+
+        @if (hasNext && Model.CanDispose)
+        {
+            <p class="rp1-note">Next permitted actions from “@status”:</p>
+            <div class="rp1-lifecycle-actions" id="record-lifecycle-actions"></div>
+        }
+        else if (hasNext)
+        {
+            <p class="rp1-note">Disposal changes are made by the person who logged this record, or the Admin of its division.</p>
+        }
+
+        @if (authority != null)
+        {
+            <div class="rp1-authority">
+                <p class="rp1-authority__title"><span class="material-symbols-outlined" aria-hidden="true">fact_check</span> National Archives of the Philippines (NAP) disposal authority</p>
+                <p>Reference: <strong>@authority.AuthorityReference</strong></p>
+                @if (!string.IsNullOrWhiteSpace(authority.Notes))
+                {
+                    <p class="rp1-muted">@authority.Notes</p>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="card" aria-labelledby="details-approval-title">
+        <div class="rp1-title-row">
+            <h3 class="card-title" id="details-approval-title">Provincial Director (PD) Approval</h3>
+            <button type="button" class="help-hint" aria-label="What is PD approval?" aria-expanded="false"
+                    data-help-text="The Provincial Director's sign-off on the record's details. It does not authorize disposal, and disposal does not need it. Editing the record clears it.">?</button>
+        </div>
+        <p class="card-desc">A sign-off on the record's details. It is separate from the disposal steps above.</p>
+        <p class="rp1-approval">
+            @if (Model.ApprovedByName != null)
+            {
+                <span class="rp1-flag rp1-flag--ok">Approved by @Model.ApprovedByName@(Model.ApprovedAt.HasValue ? " on " + TimeZoneHelper.ToPhilippineTime(Model.ApprovedAt.Value).ToString("MMM d, yyyy") : "")</span>
+            }
+            else
+            {
+                <span class="rp1-flag">Not yet approved</span>
+                @if (Model.CanApprove)
+                {
+                    <button type="button" class="btn btn-primary" id="record-approve-btn">Approve</button>
+                }
+            }
+        </p>
+    </section>
+
+    <section class="card" id="attachments" aria-labelledby="details-files-title">
+        <div class="rp1-card-head">
+            <h3 class="card-title" id="details-files-title">Attachments (@Model.Attachments.Count)</h3>
+            <div class="rp1-card-head__actions">
+                @if (Model.CanEdit)
+                {
+                    <button type="button" class="btn btn-primary" id="record-upload-btn">
+                        <span class="material-symbols-outlined" aria-hidden="true">upload</span> Attach a File
+                    </button>
+                    <input type="file" id="record-upload-input" accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png" hidden>
+                }
+                <a class="btn btn-outline" asp-controller="Records" asp-action="FileBrowser">
+                    <span class="material-symbols-outlined" aria-hidden="true">folder_open</span> Open Digital Locker
+                </a>
+            </div>
+        </div>
+        @if (Model.CanEdit)
+        {
+            <p class="card-desc">PDF, DOCX, XLSX, JPG or PNG. Max size 10 MB.</p>
+        }
+        <p class="rp1-upload-status" id="record-upload-status" role="status"></p>
+        @if (!Model.Attachments.Any())
+        {
+            <p class="rp1-empty">No files are attached to this record.</p>
+        }
+        else
+        {
+            <ul class="rp1-files">
+                @foreach (var file in Model.Attachments)
+                {
+                    <li class="rp1-file">
+                        <span class="material-symbols-outlined" aria-hidden="true">description</span>
+                        <div class="rp1-file__text">
+                            <p class="rp1-file__name">@file.FileName</p>
+                            <p class="rp1-muted">@Size(file.SizeBytes) · attached @When(file.UploadedAt)@(file.UploadedByName != null ? " by " + file.UploadedByName : "")</p>
+                        </div>
+                        <div class="rp1-file__actions">
+                            <a class="btn btn-outline btn-small" asp-controller="Records" asp-action="DownloadAttachment" asp-route-id="@file.Id">Download<span class="visually-hidden"> @file.FileName</span></a>
+                            @if (Model.CanEdit)
+                            {
+                                <button type="button" class="btn btn-outline btn-small rp1-btn-danger" data-delete-file="@file.Id" data-file-name="@file.FileName">Remove<span class="visually-hidden"> @file.FileName</span></button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card" aria-labelledby="details-history-title">
+        <h3 class="card-title" id="details-history-title">History</h3>
         @if (!Model.Events.Any())
         {
             <p class="card-desc">
-                No disposal-status changes yet — this record hasn't moved off Retention since this
-                history started being tracked. Status changes made before this feature shipped are
-                not shown here; nothing is backfilled or guessed at.
+                No disposal-status changes are recorded for this record. Changes made before this history
+                was tracked, and the hourly job's automatic move to Disposal, are not listed; nothing is
+                filled in or guessed.
             </p>
         }
         else
@@ -46,7 +238,7 @@
                         <span class="timeline-item__dot" aria-hidden="true"></span>
                         <div class="timeline-item__type">@ev.EventType</div>
                         <div class="timeline-item__meta">
-                            @DTIOneLink.Services.TimeZoneHelper.ToPhilippineTime(ev.OccurredAt).ToString("MMM d, yyyy, h:mm tt")
+                            @When(ev.OccurredAt)
                             @if (!string.IsNullOrWhiteSpace(ev.ActorName))
                             {
                                 <text> — by @ev.ActorName</text>
@@ -66,7 +258,13 @@
         }
     </section>
 
-    <a asp-controller="Records" asp-action="Index" class="btn btn-outline page-back">
-        <span class="material-symbols-outlined">arrow_back</span> Back to Records
-    </a>
-</main>
+    <script type="application/json" id="record-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ClientRow, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }))</script>
+
+    <partial name="_RecordDialogs" />
+</div>
+
+@section Scripts {
+    <script src="~/js/help-hint.js" asp-append-version="true"></script>
+    <script src="~/js/records-common.js" asp-append-version="true" defer></script>
+    <script src="~/js/record-details.js" asp-append-version="true" defer></script>
+}

@@ -32,85 +32,9 @@ namespace DTIOneLink.Controllers
             // the Admin/Supervisor role-string check above.
             var isOfficeWide = RolePermissions.Has(userRole, Permissions.ManageOfficeWideTasks);
 
-            // AsNoTracking: read-only view. AsSplitQuery: without it, a task
-            // with multiple assignees comes back as one joined row PER
-            // assignee (the Assignments.User include multiplies the whole
-            // row), multiplying bytes transferred for a page every
-            // Admin/Supervisor/SuperAdmin sees on every login.
-            IQueryable<TaskItem> query = _context.TaskItems
-                .AsNoTracking()
-                .AsSplitQuery()
-                .Include(t => t.Assignee)
-                .Include(t => t.ParentTask)
-                .Include(t => t.Assignments).ThenInclude(a => a.User);
-
-            if (isDepartmentElevated && !isOfficeWide)
-            {
-                // Same effective-department priority used throughout the app:
-                // this task's own OwningDepartment first; if null, inherit the
-                // parent Main Task's OwningDepartment; only if BOTH are null
-                // (a legacy pre-OwningDepartment task) fall back to any
-                // assignee's own Department. This is what this action was
-                // previously missing entirely — every Admin/Supervisor saw
-                // every department's tasks here regardless of their own
-                // Department.
-                var department = HttpContext.Session.GetString("UserDepartment");
-                query = query.Where(t =>
-                    (t.OwningDepartment != null && t.OwningDepartment == department) ||
-                    (t.OwningDepartment == null && t.ParentTask != null && t.ParentTask.OwningDepartment == department) ||
-                    (t.OwningDepartment == null && (t.ParentTask == null || t.ParentTask.OwningDepartment == null) &&
-                        t.Assignments.Any(a => a.User != null && a.User.Department == department)) ||
-                    // Own work, regardless of department: a Whole Office task
-                    // (OwningDepartment = the OPD's own department, not this
-                    // Admin's) assigned to this Admin personally as a worker
-                    // must still appear here, the same as it already does on
-                    // their Employee-style task views.
-                    t.Assignments.Any(a => a.UserId == userId));
-            }
-            else if (!isOfficeWide)
-            {
-                // Employee: only tasks they hold a TaskAssignment row on.
-                // (Kept as t.Assignments rather than the legacy AssigneeId
-                // column, matching the multi-assignee model used elsewhere —
-                // AssigneeId only ever reflects the primary assignee.)
-                query = query.Where(t => t.Assignments.Any(a => a.UserId == userId));
-            }
-            // isOfficeWide: no filter — SuperAdmin sees every department.
-
-            // This previously loaded a department's ENTIRE task history, with
-            // no bound, every time the dashboard loaded. Bounded two ways:
-            //
-            // 1. Exclude old Completed tasks, but never anything still active
-            //    (Pending/In Progress/For Review/Returned stay regardless of
-            //    age). "Recently completed" reuses the same signal
-            //    GetCompletionTrend below already treats as authoritative —
-            //    an approved TaskSubmission's DecidedAt (set even for the
-            //    RequiresReview=false bypass; see EmployeeController.
-            //    SubmitProof) — within the same 8-week window, not an
-            //    unrelated/arbitrary date rule.
-            // 2. A hard cap as a last-resort safety valve (same pattern as
-            //    ReportsController.AuditLogLimit), in case active-task volume
-            //    alone ever grows unreasonably large.
-            //
-            // _DashboardContent.cshtml computes every count (the header
-            // count, each Kanban column's count) directly from this same
-            // list — there is no separate, wider stats query elsewhere to
-            // fall out of sync with, so what's filtered here is exactly
-            // what's counted.
-            const int RecentCompletedWindowDays = 56; // same 8 weeks as GetCompletionTrend's WeekCount
-            const int MaxTasksShown = 500;
-            var recentCompletedCutoff = TimeZoneHelper.PhilippineNow.AddDays(-RecentCompletedWindowDays);
-
-            query = query.Where(t =>
-                t.Status.Trim().ToLower() != TaskWorkflow.Completed ||
-                _context.TaskSubmissions.Any(s =>
-                    s.TaskId == t.Id && s.Decision == "approved" &&
-                    s.DecidedAt != null && s.DecidedAt >= recentCompletedCutoff));
-
-            var tasks = await query
-                .OrderByDescending(t => t.CreatedAt)
-                .Take(MaxTasksShown)
-                .ToListAsync();
+            var tasks = await LedgerTasks.ForViewerAsync(
+                _context, isOfficeWide, isDepartmentElevated,
+                HttpContext.Session.GetString("UserDepartment"), userId);
 
             return View(tasks);
         }
@@ -154,14 +78,12 @@ namespace DTIOneLink.Controllers
             else if (isDepartmentElevated)
             {
                 var department = HttpContext.Session.GetString("UserDepartment");
-                query = query.Where(s =>
-                    (s.Task!.OwningDepartment != null && s.Task.OwningDepartment == department) ||
-                    (s.Task.OwningDepartment == null && s.Task.ParentTask != null && s.Task.ParentTask.OwningDepartment == department) ||
-                    (s.Task.OwningDepartment == null && (s.Task.ParentTask == null || s.Task.ParentTask.OwningDepartment == null) &&
-                        s.TaskAssignment != null && s.TaskAssignment.User != null && s.TaskAssignment.User.Department == department) ||
-                    // Own work, regardless of department — same reasoning as
-                    // AdminDashboard's query above.
-                    (s.TaskAssignment != null && s.TaskAssignment.UserId == userId));
+                // The shared division rule (TaskScope), as on the dashboard
+                // tiles and Reports. A viewer without an id gets -1 inside it.
+                var visibleTaskIds = _context.TaskItems
+                    .Where(TaskScope.VisibleToDivisionManager(department, userId))
+                    .Select(t => t.Id);
+                query = query.Where(s => visibleTaskIds.Contains(s.TaskId));
                 scopeLabel = department ?? "Your division";
             }
             else
@@ -192,51 +114,13 @@ namespace DTIOneLink.Controllers
         [RequirePermission(Permissions.ViewOfficeWideSummaries)]
         public async Task<IActionResult> SuperAdminDashboard()
         {
-            // This previously loaded every TaskAssignment row ever created,
-            // office-wide, with no bound — the fastest-growing of the three
-            // dashboards. Bounded the same way AdminDashboard was this
-            // session: a Completed assignment row is excluded only once its
-            // own approved TaskSubmission.DecidedAt is older than the
-            // window (TaskSubmissions.TaskAssignmentId gives per-assignee
-            // precision here, since one task can have assignees in
-            // different states); anything not Completed stays regardless
-            // of age. WorkItems/counts below are all computed from this
-            // same filtered list, so nothing falls out of sync with it.
-            const int RecentCompletedWindowDays = 56; // same 8-week window as GetCompletionTrend/AdminDashboard
-            const int MaxAssignmentsShown = 500;
-            var recentCompletedCutoff = TimeZoneHelper.PhilippineNow.AddDays(-RecentCompletedWindowDays);
+            // Only live work is shown: everything unfinished, plus work
+            // approved in the last 8 weeks (WorkBoard — the same rule Task
+            // Management uses for a board column's link). No row cap, so every
+            // count is complete; the board itself shows a few cards a column.
+            var recentCompletedCutoff = TimeZoneHelper.PhilippineNow.AddDays(-WorkBoard.CompletedWindowDays);
 
-            // Count TaskAssignment rows. TaskItem.AssigneeId is only the
-            // legacy/primary assignee and undercounts Whole Office work.
-            var assignments = await _context.TaskAssignments
-                .AsNoTracking()
-                .AsSplitQuery()
-                .Include(a => a.Task).ThenInclude(t => t!.ParentTask)
-                .Include(a => a.User)
-                .Where(a =>
-                    a.Status.Trim().ToLower() != TaskWorkflow.Completed ||
-                    _context.TaskSubmissions.Any(s =>
-                        s.TaskAssignmentId == a.Id && s.Decision == "approved" &&
-                        s.DecidedAt != null && s.DecidedAt >= recentCompletedCutoff))
-                .OrderByDescending(a => a.Task!.CreatedAt)
-                .Take(MaxAssignmentsShown)
-                .ToListAsync();
-
-            var workItems = assignments.Where(a => a.Task != null && a.User != null)
-                .Select(a =>
-                {
-                    var status = TaskWorkflow.Normalize(a.Status);
-                    return new DashboardAssignmentSummary
-                    {
-                        TaskId = a.Task!.Id,
-                        Division = a.Task.OwningDepartment ?? a.Task.ParentTask?.OwningDepartment ?? a.User!.Department ?? string.Empty,
-                        TaskName = a.Task.TaskName, AssigneeName = a.User!.FullName,
-                        DueDate = a.Task.DueDate, Progress = a.Progress,
-                        Status = status, CreatedAt = a.Task.CreatedAt,
-                        IsOverdue = TaskWorkflow.IsOverdue(status, a.Task.DueDate),
-                        IsAtRisk = TaskWorkflow.DelayRisk(status, a.Progress, a.Task.CreatedAt, a.Task.DueDate, a.Task.ReviewDueDate) is { AtRisk: true },
-                    };
-                }).ToList();
+            var (workItems, tasksById) = await WorkBoard.LoadAsync(_context, recentCompletedCutoff);
             static bool IsStatus(DashboardAssignmentSummary item, string status) => item.Status == status;
             static bool IsOverdue(DashboardAssignmentSummary item) => item.IsOverdue;
             static bool IsAtRisk(DashboardAssignmentSummary item) => item.IsAtRisk;
@@ -281,6 +165,30 @@ namespace DTIOneLink.Controllers
                 .OrderByDescending(w => w.TotalAssigned)
                 .ToList();
 
+            // The counts above are per person. Overdue TASKS and the deadlines
+            // calendar are per task, from the tasks themselves, so they agree
+            // with Task Management's list and calendar: a task nobody is
+            // assigned to, or one only some people have finished, still counts.
+            vm.OverdueTaskIds = await _context.TaskItems
+                .Where(TaskScope.Overdue(TimeZoneHelper.PhilippineNow))
+                .Select(t => t.Id)
+                .ToListAsync();
+
+            // Every unfinished task, plus those completed in the same recent
+            // window as above. No row cap: a cap could drop overdue tasks.
+            var recentlyApproved = (await _context.TaskSubmissions
+                .Where(s => s.Decision == "approved" && s.DecidedAt != null && s.DecidedAt >= recentCompletedCutoff)
+                .Select(s => s.TaskId)
+                .ToListAsync()).ToHashSet();
+            vm.CalendarTasks = tasksById.Values
+                .Where(t => TaskWorkflow.Normalize(t.Status) != TaskWorkflow.Completed || recentlyApproved.Contains(t.Id))
+                .OrderBy(t => t.DueDate).ThenBy(t => t.Id)
+                .Select(t => new DashboardCalendarTask(
+                    t.Id, t.TaskName,
+                    t.ParentTaskId is int parentId ? tasksById.GetValueOrDefault(parentId)?.TaskName : null,
+                    t.DueDate, t.Status, t.Priority))
+                .ToList();
+
             // Explicit path: the view lives at Views/SuperAdmin.cshtml, not the
             // conventional Views/Dashboard/SuperAdminDashboard.cshtml location.
             return View("~/Views/SuperAdmin.cshtml", vm);
@@ -311,8 +219,11 @@ namespace DTIOneLink.Controllers
                 .Include(t => t.Activities).ThenInclude(a => a.RelatedSubmission)
                 .Include(t => t.Comments).ThenInclude(c => c.Author)
                 // Needed by the Details view to find the viewer's own
-                // assignment for the progress slider.
-                .Include(t => t.Assignments)
+                // assignment for the progress slider, and to show the
+                // checklist and latest submission.
+                .Include(t => t.Assignments).ThenInclude(a => a.User)
+                .Include(t => t.Assignments).ThenInclude(a => a.ChecklistItems)
+                .Include(t => t.Submissions)
                 // Activities and Comments are independent collections. Split
                 // them to prevent a JOIN from multiplying their rows.
                 .AsSplitQuery();

@@ -97,6 +97,13 @@
             } else {
                 notifBadge.classList.add("hidden");
             }
+            // The badge's digits are aria-hidden (see _AppTopbar.cshtml — its
+            // text isn't part of the button's accessible name, which axe-core
+            // flags as label-content-name-mismatch), so the unread count is
+            // announced here instead.
+            if (notifBtn) {
+                notifBtn.setAttribute("aria-label", count > 0 ? "Notifications, " + count + " unread" : "Notifications");
+            }
         }
 
         // Builds one notification row using DOM APIs only. All user-controlled
@@ -293,6 +300,14 @@
             if (notifPanel && notifPanel.classList.contains("open")) {
                 closePanel();
             } else {
+                // Cycle 12: toggleProfile() already closes notifPanel before
+                // opening — this direction only worked as a side effect of
+                // the shared outside-click handler, not an explicit call.
+                // Made symmetric so "only one open" doesn't silently depend
+                // on that handler firing first.
+                if (profileDropdown && profileDropdown.classList.contains("open")) {
+                    closeProfile();
+                }
                 openPanel();
             }
         }
@@ -344,16 +359,20 @@
         function openProfile() {
             if (profileDropdown) {
                 profileDropdown.classList.add("open");
-            if (profileTrigger)
+            if (profileTrigger) {
                 profileTrigger.classList.add("active");
+                profileTrigger.setAttribute("aria-expanded", "true");
+            }
             }
         }
 
         function closeProfile() {
             if (profileDropdown) {
                 profileDropdown.classList.remove("open");
-            if (profileTrigger)
+            if (profileTrigger) {
                 profileTrigger.classList.remove("active");
+                profileTrigger.setAttribute("aria-expanded", "false");
+            }
             }
         }
 
@@ -372,6 +391,19 @@
             profileTrigger.addEventListener("click", function (e) {
                 e.stopPropagation();
                 toggleProfile();
+            });
+            // Cycle 12: profileTrigger was a plain, non-interactive <div> with
+            // no tabindex — unreachable by keyboard at all, so Sign Out (the
+            // only way to end a session) had no keyboard path on any page.
+            // Now focusable (tabindex="0" role="button" in the markup); a
+            // real <button> would get this for free, but changing the
+            // element type risks existing CSS selectors scoped to the div.
+            profileTrigger.addEventListener("keydown", function (e) {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleProfile();
+                }
             });
         }
 

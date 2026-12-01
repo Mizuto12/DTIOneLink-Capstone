@@ -166,14 +166,16 @@
     border: none;
     font-family: var(--font-display);
     font-size: 14px;
-    font-style: italic;
     color: var(--on-surface);
     outline: none;
     transition: box-shadow 0.2s, transform 0.2s;
 }
 
-.search-input::placeholder { color: var(--outline); }
-.search-input:focus { box-shadow: 0 4px 6px rgba(0,30,101,0.08); }
+/* Italic belongs on the placeholder prompt, not on what the person types —
+   typed search text rendering in italics read as a mistake (same fix as
+   reports.css's .search-pill input). */
+.search-input::placeholder { color: var(--outline); font-style: italic; }
+.search-input:focus { box-shadow: 0 4px 6px rgba(30, 67, 135,0.08); }
 
 /* flex items-center gap-4 */
 .toolbar-filters {
@@ -248,7 +250,7 @@
    rows only — the view omits both attributes on a non-clickable row, so
    those never receive focus in the first place). */
 .task-row[tabindex]:focus-visible {
-    outline: 2px solid var(--primary, #001e65);
+    outline: 2px solid var(--primary, #1E4387);
     outline-offset: -2px;
 }
 
@@ -348,7 +350,7 @@
 /* default: gradient blue */
 .progress-fill {
     height: 100%;
-    background: linear-gradient(to right, #001e65, #60a5fa);
+    background: linear-gradient(to right, #1E4387, #60a5fa);
     border-radius: 9999px;
     transition: width 0.6s ease;
 }
@@ -377,13 +379,22 @@
     white-space: nowrap;
 }
 
-.badge-high   { background: #fee2e2; color: #b91c1c; }
-.badge-medium { background: #fef9c3; color: #a16207; }
-.badge-low    { background: #dcfce7; color: #15803d; }
+/* .badge-high used its own near-duplicate red (#fee2e2/#b91c1c) until
+   2026-11-05 — close enough to task-card.css's to be drift, not intent.
+   Now shares tokens.css's --priority-high-bg/-fg exactly. */
+.badge-high   { background: var(--priority-high-bg); color: var(--priority-high-fg); }
+.badge-medium { background: var(--priority-medium-bg); color: var(--priority-medium-fg); }
+.badge-low    { background: var(--priority-low-bg); color: var(--priority-low-fg); }
 
 /* ── Status badges ───────────────────────────────────────── */
+/* P9.4: added an inline leading dot (same visual language as the approved
+   prototype's .p-badge .dot — a small solid circle in the badge's own text
+   color) without touching the 6-status vocabulary itself; production's
+   richer status set (vs. the prototype's 4) is preserved on purpose. */
 .status-badge {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 4px 12px;
     border-radius: 9999px;
     font-size: 11px;
@@ -391,6 +402,14 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
     white-space: nowrap;
+}
+
+.status-badge .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
 }
 
 .status-progress { background: #dbeafe; color: #1e40af; }
@@ -645,7 +664,7 @@
 
 /* material-symbols-outlined text-primary/40 */
 .widget-icon {
-    color: rgba(0, 30, 101, 0.4);
+    color: rgba(30, 67, 135, 0.4);
     font-size: 22px;
 }
 
@@ -770,7 +789,7 @@
 }
 
 .workflow-tile:focus-visible {
-    outline: 3px solid rgba(0, 30, 101, 0.35);
+    outline: 3px solid rgba(30, 67, 135, 0.35);
     outline-offset: 2px;
 }
 
@@ -847,7 +866,7 @@
 }
 
 .filter-select select:focus-visible {
-    outline: 2px solid rgba(0, 30, 101, 0.35);
+    outline: 2px solid rgba(30, 67, 135, 0.35);
     border-radius: 6px;
 }
 
@@ -912,7 +931,7 @@ a.page-btn { text-decoration: none; }
     gap: 4px;
     padding: 6px 12px;
     border-radius: 9999px;
-    background: #001e65;
+    background: #1E4387;
     color: #ffffff;
     font-size: 12px;
     font-weight: 700;
@@ -1128,3 +1147,20 @@ a.page-btn { text-decoration: none; }
     .tm-list .task-row .td-status .status-badge { white-space: normal; max-width: 100%; }
     .tm-list .task-row .td-task { min-width: 140px; }
 }
+
+/* Opened from a SuperAdmin Dashboard board column (?stage=). */
+.stage-notice {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 12px 0;
+    padding: 12px 16px;
+    border: 1px solid var(--primary, #1E4387);
+    border-radius: 12px;
+    background: var(--surface-container-low, #eff4ff);
+    color: var(--on-surface, #0b1c30);
+    font-size: 13.5px;
+}
+.stage-notice a { color: var(--primary, #1E4387); font-weight: 700; white-space: nowrap; }

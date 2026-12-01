@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Diagnostics;
+using DTIOneLink.Models;
 
 namespace DTIOneLink.Controllers
 {
@@ -8,6 +9,32 @@ namespace DTIOneLink.Controllers
         public IActionResult Index()
         {
             return Content("Logged in successfully. Replace this with your actual dashboard view.");
+        }
+
+        // Reached only via Program.cs's UseStatusCodePagesWithReExecute, for a
+        // response that would otherwise leave the browser with an empty body
+        // and no <title>/lang (e.g. a controller's plain Forbid()/NotFound()).
+        // Deliberately doesn't say anything the original controller action
+        // didn't already decide - this only adds presentation, never changes
+        // which status code was chosen or reveals whether a specific resource
+        // exists.
+        [Route("Home/StatusCodeError/{code:int}")]
+        public IActionResult StatusCodeError(int code)
+        {
+            var (title, message) = code switch
+            {
+                403 => ("Access Denied", "You don't have permission to view this page."),
+                404 => ("Page Not Found", "The page you're looking for doesn't exist or may have been moved."),
+                401 => ("Sign-in Required", "Please sign in to continue."),
+                _ => ("Something Went Wrong", "Please try again, or contact your administrator if the problem continues.")
+            };
+
+            // Re-asserted explicitly: UseStatusCodePagesWithReExecute already
+            // restores the original status code after this action runs, but
+            // setting it here too means this page is never accidentally
+            // served as a 200 even if that middleware behavior ever changes.
+            Response.StatusCode = code;
+            return View(new StatusCodeErrorViewModel { Code = code, Title = title, Message = message });
         }
 
         public IActionResult Error()
@@ -39,8 +66,15 @@ namespace DTIOneLink.Controllers
 
             // Never echo error.Message to the browser: it can carry SQL/server
             // internals. Log it above instead, same as every other controller.
-            return StatusCode(StatusCodes.Status500InternalServerError,
-                "An unexpected error occurred. Please try again.");
+            // Reuses StatusCodeError's view/markup (title/lang/h1/main already
+            // correct there) instead of the old plain-text body, which had none.
+            Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return View("StatusCodeError", new StatusCodeErrorViewModel
+            {
+                Code = StatusCodes.Status500InternalServerError,
+                Title = "Something Went Wrong",
+                Message = "An unexpected error occurred. Please try again, or contact your administrator if the problem continues."
+            });
         }
     }
 }

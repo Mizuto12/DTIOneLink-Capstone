@@ -1,0 +1,5 @@
+@* Shared toast notification host (P8). toast.js creates this element
+   lazily if it's missing, but it's rendered explicitly here so it's
+   always present near the top of <body>, consistent across all three
+   authenticated layouts. See wwwroot/js/toast.js for window.showToast(). *@
+<div id="toast-host" role="status" aria-live="polite"></div>

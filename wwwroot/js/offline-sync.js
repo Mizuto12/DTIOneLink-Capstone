@@ -16,7 +16,7 @@
 //
 // Exposed globally as window.DTIOffline for other page scripts to call:
 //   DTIOffline.queueProgress({ taskId, progress, requestedStatus })
-//   DTIOffline.queueProof({ taskId, remarks, file })
+//   DTIOffline.queueProof({ taskId, remarks, result, file })
 //   DTIOffline.queueRecord({ code, title, medium, location, periodCovered,
 //                            filingSystem, accessControl, retentionPeriod })
 //   DTIOffline.trySync()
@@ -124,6 +124,7 @@
         return addRecord(STORE_PROOF, {
             taskId: entry.taskId,
             remarks: entry.remarks,
+            result: entry.result,
             fileBlob: entry.file,
             fileName: entry.file ? entry.file.name : null,
             queuedAt: new Date().toISOString()
@@ -163,6 +164,7 @@
         var form = new FormData();
         form.append('Id', record.taskId);
         form.append('Remarks', record.remarks || '');
+        form.append('Result', record.result || '');
         if (record.fileBlob) {
             form.append('ProofFile', record.fileBlob, record.fileName || 'proof');
         }

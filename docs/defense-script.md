@@ -146,28 +146,36 @@ solving the problems DTI Laguna actually raised during requirements gathering."
 **If asked "does records retention follow the National Archives of the Philippines
 schedule, since that's in your objectives":**
 
-Be honest here rather than overstating it: "Our Records Module lets staff enter a
-retention period for each record and flags it as due-soon or ended so the office can act
-on it — it does not look up or enforce the specific NAP Records Disposition Schedule
-automatically; the retention period is entered by the office based on whatever schedule
-applies to that record series. That's a gap between how our objective was originally
-worded and what we actually built, and we'd rather state that clearly than claim
-automated NAP compliance we can't demonstrate."
+Be honest here rather than overstating it: "Our Records Module carries a record through a
+real disposal lifecycle in the system itself — Retention, Disposal, Disposal Requested,
+Awaiting NAP Authority, Authorized for Disposal, and Disposed, each transition recorded
+with who performed it and when — so disposal is tracked by the system, not just flagged
+by it. What we don't do is look up or enforce the specific NAP Records Disposition
+Schedule automatically: the NAP authorization reference and notes at that step are typed
+in by records personnel based on whatever schedule applies to that record series, not
+validated against an actual NAP schedule lookup. That's the real gap between our
+objective's wording and what we built, and we'd rather state that plainly than claim
+automated NAP-schedule compliance we can't demonstrate."
 
-(This question is very likely to come up, since the wording is in your own Chapter 1.
-Consider softening that objective's wording before the defense to say the system
-"supports office-defined retention periods consistent with the office's own records
-disposition practice" rather than claiming NAP-schedule compliance directly — that
+(Consider softening that objective's wording before the defense to say the system
+"guides records through a defined disposal lifecycle and records NAP authorization as
+entered by the office" rather than claiming automatic NAP-schedule compliance — that
 removes the mismatch instead of just having an answer ready for it.)
 
 **If asked "why is records visibility owner-only, even within the same division, even
 for the Super Admin":**
 
-"That was a deliberate scoping decision in the code, confirmed through live testing —
-each user sees only the records they personally logged. We can discuss whether that's
-the right call for the office's actual workflow, since a Division Chief might
-reasonably want to see all of their division's records, but as built today, it's
-consistently owner-scoped, and we verified that consistency rather than assuming it."
+"It isn't, and we want to correct that plainly rather than repeat an earlier answer that
+no longer matches the code. Confirmed through a direct re-check of the current
+implementation: an Admin (who holds our records-management permission) and a Super Admin
+(who holds our records-approval permission) both see every record office-wide, not just
+their own — that's the real, restored behavior, and a code comment at that exact check
+documents it was briefly broken down to owner-only for everyone by an earlier change and
+deliberately fixed back. Only a plain Employee is scoped to just the records they
+personally logged. A Division Chief today already sees their whole division's records
+and more, office-wide, through the Admin role — which may itself be worth discussing with
+the panel if that's broader visibility than the office actually wants, but it is not the
+owner-only behavior an earlier version of this script claimed."
 
 ## Conclusion (closing statement)
 
@@ -191,9 +199,9 @@ staff — and we're already positioned to act on all three."
 | Why only 7/20 UAT respondents? | Honest limitation, remaining respondents still being collected, not projected |
 | Why did Reliability score lowest? | One demonstration-reliability item had a wider rating spread; still "Excellent," flagged as a real recommendation |
 | Is the whole system tested? | No — Auth/Records/Notifications are live-tested; Task/Proof workflows are unit/integration-tested only, a disclosed gap |
-| Does retention follow NAP schedules? | No — it's an office-entered retention period with due-soon/ended flags, not automated NAP-schedule lookup; recommend rewording the objective before the defense |
+| Does retention follow NAP schedules? | The disposal lifecycle itself is tracked in-system (Retention through Disposed); the specific NAP schedule lookup is not automated — NAP authorization is an office-entered reference and notes, not validated automatically; recommend rewording the objective before the defense |
 | Why is priority suggestion not AI? | Deliberate scope decision — decision-support via a fixed rule, not automated decision-making |
-| Can a Division Chief see all their division's records? | No, visibility is owner-only by design — open question worth discussing with the panel, not a bug |
+| Can a Division Chief see all their division's records? | Yes — Admin and Super Admin both see every record office-wide (restored, confirmed behavior); only a plain Employee is owner-scoped to their own records |
 | What about performance under load? | Measured 30% failure under mid-load due to hosting cold-start; plan is a keep-alive mechanism or tier upgrade before full rollout |
 | What happens if the office's internet goes down? | System is unusable — accepted trade-off since there's no local-server fallback, given the office has no IT staff to maintain one |
 | Who maintains this after you graduate? | Credential handover (GitHub, MonsterASP, Brevo) to the office or the school is planned but not yet completed — a real, disclosed open item |

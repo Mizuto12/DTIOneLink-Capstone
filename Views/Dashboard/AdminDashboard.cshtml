@@ -13,6 +13,10 @@
     <link rel="stylesheet" href="~/css/task-card.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/completion-trend.css" asp-append-version="true" />
+    @* Variation P1 port, scoped under .a1d; loaded last so it wins over the
+       shared ledger styles above. Also styles the task calendar, so
+       employee-dashboard.css is no longer needed on this page. *@
+    <link rel="stylesheet" href="~/css/admin-dashboard-p1.css" asp-append-version="true" />
 }
 
 <partial name="_DashboardContent" model="Model" />
@@ -21,4 +25,5 @@
     <script src="~/js/dashboard.js" asp-append-version="true"></script>
     <script src="~/js/records-overview.js" asp-append-version="true" defer></script>
     <script src="~/js/completion-trend.js" asp-append-version="true" defer></script>
+    <script src="~/js/task-calendar.js" asp-append-version="true" defer></script>
 }

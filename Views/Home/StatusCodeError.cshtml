@@ -1,0 +1,24 @@
+@model DTIOneLink.Models.StatusCodeErrorViewModel
+@{
+    Layout = null;
+    ViewData["Title"] = $"{Model.Code} - {Model.Title} - DTI Laguna Provincial Office";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/css/error.css" asp-append-version="true" />
+</head>
+<body>
+    <main class="error-page">
+        <section class="error-card" aria-labelledby="errorHeading">
+            <p class="error-code">@Model.Code</p>
+            <h1 id="errorHeading">@Model.Title</h1>
+            <p class="error-message">@Model.Message</p>
+            <a class="error-link" href="/">Return to DTI OneLink</a>
+        </section>
+    </main>
+</body>
+</html>

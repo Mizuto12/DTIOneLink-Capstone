@@ -42,22 +42,6 @@
         return $"{label} Priority";
     }
 
-    string GetInitials(string? fullName)
-    {
-        if (string.IsNullOrWhiteSpace(fullName))
-        {
-            return "NA";
-        }
-
-        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 2)
-        {
-            return $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
-        }
-
-        return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant();
-    }
-
     // Same conditions EmployeeController.Delete enforces: the viewer holds
     // an assignment, the WHOLE task is Completed (not just their own part),
     // and it isn't an OPD main task. The server re-checks all of this.
@@ -99,9 +83,14 @@
 @section Styles {
     <link rel="stylesheet" href="~/css/employeetask.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/notice-dialog.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
 }
 
-<div class="task-management">
+<div class="task-management tm1">
+    <div class="tm1-page-head">
+        <h2>Task Management</h2>
+        <p>Everything assigned to you, as a list or a board.</p>
+    </div>
     @if (TempData["SuccessMessage"] is string tmSuccess)
     {
         <div class="tm-alert success" role="status">
@@ -126,6 +115,20 @@
     }
     else
     {
+        <div class="tm-toolbar">
+            <div class="tm-view-switch" role="tablist" aria-label="Task view">
+                <button type="button" class="tm-view-btn" id="tmBtnListView" role="tab" aria-selected="true" aria-controls="tmListView">List</button>
+                <button type="button" class="tm-view-btn" id="tmBtnBoardView" role="tab" aria-selected="false" aria-controls="tmBoardView">Board</button>
+                @* P21: Calendar tab removed from this switcher — the
+                   Dashboard's "Upcoming deadlines" widget / "View full
+                   calendar" link is the sole entry point now. *@
+            </div>
+            <div class="tm-search">
+                <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                <input type="search" id="tmSearch" class="tm-search__input" placeholder="Search my tasks..." aria-label="Search my tasks" />
+            </div>
+        </div>
+
         // Overdue indication now lives inline per-row (via this helper)
         // instead of its own section — Overdue was a due-date-urgency
         // group under the old grouping and no longer exists as one of
@@ -134,20 +137,91 @@
         bool IsOverdueTask(DTIOneLink.Models.TaskItem t) =>
             DTIOneLink.Services.TaskWorkflow.IsOverdue(EffectiveStatus(t), t.DueDate);
 
+        // Board view's per-card meta line — mirrors the exact wording each
+        // status column already uses in the List view above, so the two
+        // views never describe the same task differently.
+        string MetaFor(DTIOneLink.Models.TaskItem t, string column, bool overdue, int daysLate) => column switch
+        {
+            "for-review" => $"{AssigneeDisplay(t)} · Submitted, waiting for review",
+            "returned" => $"{AssigneeDisplay(t)} · Needs a resubmission",
+            "completed" => $"{AssigneeDisplay(t)} · Was due {FormatDueDate(t.DueDate)}",
+            "in-progress" => $"{AssigneeDisplay(t)} · {EffectiveProgress(t)}% done · Due {FormatDueDate(t.DueDate)}{(overdue ? $" ({daysLate} day{(daysLate == 1 ? "" : "s")} ago)" : "")}",
+            _ => $"{AssigneeDisplay(t)} · Due {FormatDueDate(t.DueDate)}{(overdue ? $" ({daysLate} day{(daysLate == 1 ? "" : "s")} ago)" : "")}"
+        };
+
+        <div id="tmListView">
+        @if (forReviewTasks.Any())
+        {
+            <section class="due-panel" data-status-key="for-review">
+                <div class="due-panel__head">
+                    <span class="material-symbols-outlined">fact_check</span>
+                    <h2>For Review</h2>
+                    <span class="due-panel__count">@forReviewTasks.Count</span>
+                </div>
+                <div class="due-panel__rows">
+                @foreach (var task in forReviewTasks)
+                {
+                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0">
+                        <div class="due-row__main">
+                            <div class="due-row__title">@task.TaskName</div>
+                            <div class="due-row__meta">@(AssigneeDisplay(task)) · Submitted, waiting for review</div>
+                        </div>
+                        <span class="priority-badge @PriorityClass(task.Priority)">@PriorityLabel(task.Priority)</span>
+                    </div>
+                }
+                </div>
+            </section>
+        }
+
+        @if (returnedTasks.Any())
+        {
+            <section class="due-panel due-panel--returned" data-status-key="returned">
+                <div class="due-panel__head">
+                    <span class="material-symbols-outlined">edit</span>
+                    <h2>Returned</h2>
+                    <span class="due-panel__count due-panel__count--returned">@returnedTasks.Count</span>
+                </div>
+                <div class="due-panel__rows">
+                @foreach (var task in returnedTasks)
+                {
+                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0">
+                        <div class="due-row__main">
+                            <div class="due-row__title">@task.TaskName</div>
+                            <div class="due-row__meta">@(AssigneeDisplay(task)) · Needs a resubmission</div>
+                        </div>
+                        <span class="priority-badge @PriorityClass(task.Priority)">@PriorityLabel(task.Priority)</span>
+                        <a class="action-btn" asp-controller="Employee" asp-action="SubmitProof" asp-route-id="@task.Id">
+                            <span class="material-symbols-outlined">upload</span>Resubmit
+                        </a>
+                    </div>
+                }
+                </div>
+            </section>
+        }
+
         @if (todoTasks.Any())
         {
-            <section class="due-panel">
+            <section class="due-panel" data-status-key="todo">
                 <div class="due-panel__head">
                     <span class="material-symbols-outlined">radio_button_unchecked</span>
-                    <h3>To Do</h3>
+                    <h2>To Do</h2>
                     <span class="due-panel__count">@todoTasks.Count</span>
                 </div>
+                @* P15.3: every ".due-row"/".kanban-card" on this page previously also
+                   set aria-label="Open @@task.TaskName". Per axe-core's
+                   label-content-name-mismatch, overriding the accessible name on a
+                   role="link" element that still shows its own full visible text
+                   (assignee, due date, priority, etc.) fails because that visible text
+                   isn't part of the overriding name. Same fix already applied
+                   project-wide in P15.1 (_TaskCard.cshtml) and again this pass in
+                   Views/Tasks/_TaskList.cshtml: drop the override, let the row's
+                   default content-derived accessible name stand. *@
+                <div class="due-panel__rows">
                 @foreach (var task in todoTasks)
                 {
                     var overdue = IsOverdueTask(task);
                     var daysLate = overdue ? (today - task.DueDate.Date).Days : 0;
-                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0" aria-label="Open @task.TaskName">
-                        <div class="avatar-initials">@GetInitials(task.Assignee?.FullName)</div>
+                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0">
                         <div class="due-row__main">
                             <div class="due-row__title">@task.TaskName</div>
                             <div class="due-row__meta">@(AssigneeDisplay(task)) · Due @FormatDueDate(task.DueDate)@(overdue ? $" ({daysLate} day{(daysLate == 1 ? "" : "s")} ago)" : "")</div>
@@ -159,23 +233,24 @@
                         }
                     </div>
                 }
+                </div>
             </section>
         }
 
         @if (inProgressTasks.Any())
         {
-            <section class="due-panel">
+            <section class="due-panel" data-status-key="in-progress">
                 <div class="due-panel__head">
                     <span class="material-symbols-outlined">autorenew</span>
-                    <h3>In Progress</h3>
+                    <h2>In Progress</h2>
                     <span class="due-panel__count">@inProgressTasks.Count</span>
                 </div>
+                <div class="due-panel__rows">
                 @foreach (var task in inProgressTasks)
                 {
                     var overdue = IsOverdueTask(task);
                     var daysLate = overdue ? (today - task.DueDate.Date).Days : 0;
-                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0" aria-label="Open @task.TaskName">
-                        <div class="avatar-initials">@GetInitials(task.Assignee?.FullName)</div>
+                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0">
                         <div class="due-row__main">
                             <div class="due-row__title">@task.TaskName</div>
                             <div class="due-row__meta">@(AssigneeDisplay(task)) · @(EffectiveProgress(task))% done · Due @FormatDueDate(task.DueDate)@(overdue ? $" ({daysLate} day{(daysLate == 1 ? "" : "s")} ago)" : "")</div>
@@ -187,62 +262,16 @@
                         }
                     </div>
                 }
-            </section>
-        }
-
-        @if (forReviewTasks.Any())
-        {
-            <section class="due-panel">
-                <div class="due-panel__head">
-                    <span class="material-symbols-outlined">fact_check</span>
-                    <h3>For Review</h3>
-                    <span class="due-panel__count">@forReviewTasks.Count</span>
                 </div>
-                @foreach (var task in forReviewTasks)
-                {
-                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0" aria-label="Open @task.TaskName">
-                        <div class="avatar-initials">@GetInitials(task.Assignee?.FullName)</div>
-                        <div class="due-row__main">
-                            <div class="due-row__title">@task.TaskName</div>
-                            <div class="due-row__meta">@(AssigneeDisplay(task)) · Submitted, waiting for review</div>
-                        </div>
-                        <span class="priority-badge @PriorityClass(task.Priority)">@PriorityLabel(task.Priority)</span>
-                    </div>
-                }
-            </section>
-        }
-
-        @if (returnedTasks.Any())
-        {
-            <section class="due-panel due-panel--returned">
-                <div class="due-panel__head">
-                    <span class="material-symbols-outlined">edit</span>
-                    <h3>Returned</h3>
-                    <span class="due-panel__count due-panel__count--returned">@returnedTasks.Count</span>
-                </div>
-                @foreach (var task in returnedTasks)
-                {
-                    <div class="due-row" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0" aria-label="Open @task.TaskName">
-                        <div class="avatar-initials">@GetInitials(task.Assignee?.FullName)</div>
-                        <div class="due-row__main">
-                            <div class="due-row__title">@task.TaskName</div>
-                            <div class="due-row__meta">@(AssigneeDisplay(task)) · Needs a resubmission</div>
-                        </div>
-                        <span class="priority-badge @PriorityClass(task.Priority)">@PriorityLabel(task.Priority)</span>
-                        <a class="action-btn" asp-controller="Employee" asp-action="SubmitProof" asp-route-id="@task.Id">
-                            <span class="material-symbols-outlined">upload</span>Resubmit
-                        </a>
-                    </div>
-                }
             </section>
         }
 
         @if (completedTasks.Any())
         {
-            <section class="due-panel due-panel--completed">
+            <section class="due-panel due-panel--completed" data-status-key="completed">
                 <div class="due-panel__head">
                     <span class="material-symbols-outlined" data-weight="fill">check_circle</span>
-                    <h3>Completed</h3>
+                    <h2>Completed</h2>
                     <span class="due-panel__count due-panel__count--completed">@completedTasks.Count</span>
                     <div class="column-menu">
                         <button type="button" class="column-menu-btn" id="completedMenuBtn"
@@ -276,10 +305,10 @@
                         </div>
                     </div>
                 </div>
+                <div class="due-panel__rows">
                 @foreach (var task in completedTasks)
                 {
-                    <div class="due-row is-completed" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0" aria-label="Open @task.TaskName">
-                        <div class="avatar-initials">@GetInitials(task.Assignee?.FullName)</div>
+                    <div class="due-row is-completed" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0">
                         <div class="due-row__main">
                             <div class="due-row__title">@task.TaskName</div>
                             <div class="due-row__meta">@(AssigneeDisplay(task)) · Was due @FormatDueDate(task.DueDate)</div>
@@ -299,8 +328,88 @@
                         }
                     </div>
                 }
+                </div>
             </section>
         }
+        </div>
+
+        @* Board view: same five computed lists/helpers the List view above
+           uses (todoTasks, inProgressTasks, ..., EffectiveProgress,
+           PriorityClass, GetInitials, IsOverdueTask, MetaFor) — never
+           re-queried or re-grouped, so List and Board can never disagree
+           about a task's status. Cards are plain navigation links (no
+           drag-and-drop): the prototype's own Kanban cards are plain <a>
+           links with zero status-changing interaction, and
+           EmployeeController exposes no action that lets an Employee
+           change a task's status directly (only
+           SubmitProof/UpdateProgress/ToggleChecklistItem, all reached from
+           Task Details) — so the board stays presentation and navigation
+           only, matching both the prototype and the existing authorization
+           model. *@
+        <div id="tmBoardView" class="tm-board is-hidden">
+            <div class="tm1-section-head">
+                <h2>My Tasks</h2>
+                <span>@tasks.Count task@(tasks.Count == 1 ? "" : "s") · Click any task to open it.</span>
+            </div>
+            <div class="kanban-board">
+                @{
+                    var boardColumns = new[]
+                    {
+                        new { Key = "todo", Label = "To Do", Icon = "radio_button_unchecked", Tasks = todoTasks },
+                        new { Key = "in-progress", Label = "In Progress", Icon = "autorenew", Tasks = inProgressTasks },
+                        new { Key = "for-review", Label = "For Review", Icon = "fact_check", Tasks = forReviewTasks },
+                        new { Key = "returned", Label = "Returned", Icon = "edit", Tasks = returnedTasks },
+                        new { Key = "completed", Label = "Completed", Icon = "check_circle", Tasks = completedTasks }
+                    };
+                }
+                @foreach (var col in boardColumns)
+                {
+                    <div class="kanban-column kanban-column--@col.Key">
+                        <div class="kanban-column__head">
+                            <span class="material-symbols-outlined" data-weight="@(col.Key == "completed" ? "fill" : "")">@col.Icon</span>
+                            @* P20: was <h4> — with List hidden while Board is active, the
+                               page's visible heading outline jumps straight from the
+                               (sr-only) page <h1> to this heading (axe-core heading-order).
+                               <h2> matches the level List's own section heading
+                               (.due-panel__head h2) already uses for the same "grouped by
+                               status" role, so the outline is correct regardless of which
+                               view is visible. *@
+                            <h3 class="kanban-column__title">@col.Label</h3>
+                            <span class="kanban-column__count">@col.Tasks.Count</span>
+                        </div>
+                        <div class="kanban-column__cards">
+                            @if (!col.Tasks.Any())
+                            {
+                                <p class="kanban-column__empty">Nothing here.</p>
+                            }
+                            @foreach (var task in col.Tasks)
+                            {
+                                var overdue = IsOverdueTask(task);
+                                var daysLate = overdue ? (today - task.DueDate.Date).Days : 0;
+                                <div class="kanban-card" data-href="@Url.Action("Details", "Employee", new { id = task.Id })" role="link" tabindex="0">
+                                    <div class="kanban-card__top">
+                                        <span class="priority-badge @PriorityClass(task.Priority)">@PriorityLabel(task.Priority)</span>
+                                        @if (overdue)
+                                        {
+                                            <span class="status-pill overdue">Overdue</span>
+                                        }
+                                    </div>
+                                    @* P20: was <h5>, one level too deep under the column's
+                                       heading now that it's <h2> (see above) — <h3> keeps
+                                       the outline sequential (h1 > h2 > h3), no skipped
+                                       level. *@
+                                    <h4 class="kanban-card__title">@task.TaskName</h4>
+                                    <div class="tm1-progress" role="progressbar" aria-valuenow="@EffectiveProgress(task)" aria-valuemin="0" aria-valuemax="100" aria-label="@(EffectiveProgress(task))% complete">
+                                        <div style="width:@(EffectiveProgress(task))%;"></div>
+                                    </div>
+                                    <div class="kanban-card__meta">@MetaFor(task, col.Key, overdue, daysLate)</div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
     }
 </div>
 

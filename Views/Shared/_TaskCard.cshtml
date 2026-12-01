@@ -4,15 +4,28 @@
         + (Model.IsOverdue ? " is-overdue" : "")
         + (Model.IsAtRisk ? " is-at-risk" : "");
 }
+@* P15.1: Cycle 11/P13.3.1 previously gave this card an explicit aria-label
+   restating name/progress/due-date/overdue-or-at-risk in one string, with
+   aria-hidden on the visible body so it wouldn't be announced twice. A live
+   axe-core scan (SuperAdmin's board, which — unlike Admin/Employee's
+   Timeline-default view — renders the Kanban board by default) showed that
+   combination still fails label-content-name-mismatch: aria-hidden stops
+   double ANNOUNCEMENT, but the rule compares the accessible name against
+   what's still visually on screen regardless of aria-hidden, and the
+   hand-written label's wording/order never quite matched the body's actual
+   visible text. Employee's own board card (Views/Employee/Index.cshtml) has
+   no such override and relies on its visible content instead — dropping the
+   label and exposing the body here brings this shared card in line with
+   that already-working approach instead of trying to out-word it. *@
 @if (Model.IsRealLink)
 {
-    <a class="@cardClass" href="@Model.Url" data-division="@Model.DivisionValue" aria-label="Open @Model.TaskName">
+    <a class="@cardClass" href="@Model.Url" data-division="@Model.DivisionValue">
         <partial name="_TaskCardBody" model="Model" />
     </a>
 }
 else
 {
-    <div class="@cardClass" data-href="@Model.Url" data-division="@Model.DivisionValue" role="link" tabindex="0" aria-label="Open @Model.TaskName">
+    <div class="@cardClass" data-href="@Model.Url" data-division="@Model.DivisionValue" role="link" tabindex="0">
         <partial name="_TaskCardBody" model="Model" />
     </div>
 }

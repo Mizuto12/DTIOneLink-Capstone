@@ -94,4 +94,28 @@ public class EmployeeControllerAddCommentTests
         Assert.Equal("Comment can't be empty.", controller.TempData["ErrorMessage"]);
         Assert.Empty(await context.TaskComments.ToListAsync());
     }
+
+    // P34: a comment comes back to the page it was written on. Only two named
+    // pages are accepted; anything else goes to the task details page.
+    [Theory]
+    [InlineData(null, "Details", null)]
+    [InlineData("main", "MainTaskDetails", "Tasks")]
+    [InlineData("edit", "Edit", "Tasks")]
+    [InlineData("https://example.com/", "Details", null)]
+    [InlineData("//evil", "Details", null)]
+    public async Task AddComment_ReturnsOnlyToAKnownPage(string? returnTo, string action, string? controllerName)
+    {
+        var (context, task, employee) = Seed();
+        var controller = BuildController(context, employee.Id);
+
+        var saved = Assert.IsType<RedirectToActionResult>(await controller.AddComment(task.Id, "Noted.", returnTo));
+        var refused = Assert.IsType<RedirectToActionResult>(await controller.AddComment(task.Id, "  ", returnTo));
+
+        foreach (var redirect in new[] { saved, refused })
+        {
+            Assert.Equal(action, redirect.ActionName);
+            Assert.Equal(controllerName, redirect.ControllerName);
+            Assert.Equal(task.Id, redirect.RouteValues!["id"]);
+        }
+    }
 }

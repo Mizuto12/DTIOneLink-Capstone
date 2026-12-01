@@ -36,8 +36,8 @@
         var searchInput = document.querySelector(".search-input");
         if (searchInput) {
             searchInput.addEventListener("focus", function () {
-                this.style.borderColor = "rgba(0,30,101,0.3)";
-                this.style.boxShadow = "inset 0 0 0 2px rgba(0,30,101,0.1)";
+                this.style.borderColor = "rgba(30, 67, 135,0.3)";
+                this.style.boxShadow = "inset 0 0 0 2px rgba(30, 67, 135,0.1)";
             });
             searchInput.addEventListener("blur", function () {
                 this.style.borderColor = "";

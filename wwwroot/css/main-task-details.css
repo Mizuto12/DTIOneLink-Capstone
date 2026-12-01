@@ -8,7 +8,7 @@
    else specific to this page lives here.
    ========================================================================== */
 .mtd {
-    --mtd-primary: #001e65;
+    --mtd-primary: #1E4387;
     --mtd-secondary: #3f4348;
     --mtd-surface: #ffffff;
     --mtd-surface-low: #eff4ff;
@@ -304,48 +304,38 @@
     margin: 0 0 32px;
 }
 
-/* ── Tabs: Subtasks/People/Discussion/History — only rendered when more
-   than one applies to this task's type and state. ─────────────────── */
-.mtd-tab-bar {
-    display: flex;
-    gap: 28px;
-    margin-bottom: 24px;
-    border-bottom: 1px solid var(--mtd-outline-variant);
-    overflow-x: auto;
+/* ── P9.7A flat sectioned-card layout ─────────────────────────────────
+   Replaces the old Subtasks/People/Discussion/History tab bar. Every
+   applicable section is its own bordered card, always visible, stacked in a
+   fixed reading order — border-defined chrome rather than shadow-elevated,
+   matching the P9.5/P9.6 Kanban and Gantt redesign convention. */
+.mtd-section {
+    background: #ffffff;
+    border: 1px solid var(--mtd-outline-variant);
+    border-radius: var(--radius-lg, 16px);
+    padding: 24px 26px;
+    margin-bottom: var(--sp-5, 24px);
 }
-.mtd-tab {
+.mtd-section-head {
     display: flex;
     align-items: center;
-    gap: 7px;
-    min-height: 44px;
-    padding: 0 2px;
-    border: none;
-    border-bottom: 3px solid transparent;
-    background: none;
-    color: var(--mtd-secondary);
-    font-weight: 700;
-    font-size: 14px;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
+    gap: 10px;
+    margin-bottom: 18px;
 }
-.mtd-tab:hover { color: var(--mtd-primary); }
-.mtd-tab.active { color: var(--mtd-primary); border-bottom-color: var(--mtd-primary); }
-.mtd-tab-badge {
+.mtd-section-badge {
     background: var(--mtd-surface-low);
     color: var(--mtd-primary);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 800;
-    padding: 2px 7px;
+    padding: 2px 9px;
     border-radius: 9999px;
+    line-height: 1.6;
 }
-.mtd-tab.active .mtd-tab-badge { background: #dce1ff; }
-.mtd-tab-panel[hidden] { display: none; }
 
 .mtd-section-title {
     font-size: 19px;
     font-weight: 800;
-    margin: 0 0 18px;
+    margin: 0;
 }
 
 /* ── Generic stacked card (Assigned Employees case) ─────────────────── */
@@ -363,7 +353,7 @@
 }
 .mtd-card:hover {
     border-color: #a9b2c6;
-    box-shadow: 0 8px 20px -10px rgba(0, 30, 101, 0.22);
+    box-shadow: 0 8px 20px -10px rgba(30, 67, 135, 0.22);
 }
 
 .mtd-card-title { font-size: 17px; font-weight: 700; line-height: 1.4; }
@@ -466,7 +456,7 @@
 }
 .mtd-timeline-card:hover {
     border-color: #a9b2c6;
-    box-shadow: 0 8px 20px -10px rgba(0, 30, 101, 0.22);
+    box-shadow: 0 8px 20px -10px rgba(30, 67, 135, 0.22);
 }
 
 .mtd-timeline-due { font-size: 13.5px; color: var(--mtd-secondary); font-weight: 700; }
@@ -643,4 +633,82 @@
     .mtd-hero { padding: 22px 18px; }
     .mtd-hero-title { font-size: 21px; }
     .mtd-hero-facts { flex-direction: column; gap: 12px; }
+}
+
+/* P9.8: Priority fact added to the hero — reuses the shared priority tokens
+   already consumed by List/Kanban/Create/Edit (see tokens.css), closing a
+   cross-surface consistency gap found during final integration. */
+.mtd-hero-priority {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: var(--radius-md, 6px);
+    font-size: 13px;
+}
+.mtd-hero-priority--low { background: var(--priority-low-bg); color: var(--priority-low-fg); }
+.mtd-hero-priority--medium { background: var(--priority-medium-bg); color: var(--priority-medium-fg); }
+.mtd-hero-priority--high { background: var(--priority-high-bg); color: var(--priority-high-fg); }
+
+/* ── P15.7: two-column layout ─────────────────────────────────────────
+   Main content left, Actions/Metadata/Activity-&-Comments right. Same
+   2fr/1fr grid + 1024px collapse breakpoint as the Variation-P1 prototype's
+   own .p-two-col (admin-task-details.html / employee-task-details.html /
+   superadmin-task-details.html) and this app's established responsive-
+   drawer breakpoint elsewhere. */
+.mtd-two-col {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 24px;
+    align-items: start;
+}
+.mtd-main { min-width: 0; }
+.mtd-aside { min-width: 0; }
+
+@media (min-width: 1025px) {
+    /* Sticky only once the columns are actually side-by-side — on a single
+       stacked column (<=1024px) a sticky aside would float oddly mid-scroll
+       instead of simply sitting in reading order. */
+    .mtd-aside {
+        position: sticky;
+        top: 24px;
+    }
+}
+
+@media (max-width: 1024px) {
+    .mtd-two-col { grid-template-columns: 1fr; }
+}
+
+/* ── Page head (left column identity: type/title/dept/description) ──────
+   Deliberately lighter than the old all-in-one navy hero — status/progress/
+   facts now live in the Metadata panel (.mtd-hero, reused as-is) in the
+   aside, so this block only needs to carry identification. */
+.mtd-page-head { margin-bottom: 20px; }
+.mtd-page-head-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 14px;
+    border-radius: 9999px;
+    background: var(--mtd-surface-low);
+    color: var(--mtd-primary);
+    font-size: 13.5px;
+    font-weight: 700;
+    margin-bottom: 14px;
+}
+.mtd-page-head-type .material-symbols-outlined { font-size: 17px; }
+.mtd-page-head-title { font-size: 26px; font-weight: 800; line-height: 1.3; margin: 0 0 8px; color: var(--mtd-on-surface); }
+.mtd-page-head-dept { font-size: 14.5px; color: var(--mtd-secondary); margin-bottom: 10px; }
+.mtd-page-head-desc { font-size: 15.5px; line-height: 1.6; color: var(--mtd-secondary); margin: 0; }
+
+/* ── Aside panels ─────────────────────────────────────────────────────
+   Actions and Activity/Comments reuse .mtd-section's existing white-card
+   chrome as-is; Metadata reuses .mtd-hero's navy chrome as-is. Only a few
+   aside-specific spacing tweaks are needed below. */
+.mtd-aside-actions .mtd-actions { margin-bottom: 0; }
+.mtd-aside-cta { margin-bottom: 14px; align-items: flex-start; text-align: left; }
+.mtd-aside-meta { margin-bottom: var(--sp-5, 24px); }
+.mtd-aside-meta .mtd-hero-progress,
+.mtd-aside-meta .mtd-hero-status { margin-bottom: 16px; }
+
+@media (max-width: 640px) {
+    .mtd-page-head-title { font-size: 21px; }
 }

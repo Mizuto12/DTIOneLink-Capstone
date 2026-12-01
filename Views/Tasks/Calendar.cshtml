@@ -1,0 +1,30 @@
+@model DTIOneLink.Models.CalendarMonthViewModel
+@{
+    Layout = Context.Session.GetString("UserRole") == "SuperAdmin"
+        ? "~/Views/SuperAdmin/SuperAdminLayout.cshtml"
+        : "~/Views/Admin/AdminLayout.cshtml";
+    ViewData["Title"] = "Task Calendar";
+}
+@section Styles {
+    <link rel="stylesheet" href="~/css/tasks-index.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/admindashboard.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/calendar.css" asp-append-version="true" />
+}
+
+<div class="page-header">
+    <div class="page-header-text">
+        <h2 class="page-title">Task Calendar</h2>
+    </div>
+</div>
+
+<div class="ledger__view-switcher" role="tablist" aria-label="Task Management view">
+    <a href="@Url.Action("Index", "Tasks")" class="view-switch-btn" role="tab" aria-selected="false">List</a>
+    <a href="@Url.Action(Context.Session.GetString("UserRole") == "SuperAdmin" ? "SuperAdminDashboard" : "AdminDashboard", "Dashboard", new { view = "kanban" })" class="view-switch-btn" role="tab" aria-selected="false">Board</a>
+    <button type="button" class="view-switch-btn is-active" role="tab" aria-selected="true">Calendar</button>
+</div>
+
+<partial name="_TaskCalendarGrid" model="Model" />
+
+@section Scripts {
+    <script src="~/js/calendar.js" asp-append-version="true"></script>
+}

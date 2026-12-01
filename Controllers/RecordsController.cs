@@ -244,7 +244,7 @@ namespace DTIOneLink.Controllers
 
         // Roles allowed to open, list, and add records. The single rule used by
         // Index, GetAll, and Save. Which rows a user can SEE is decided
-        // separately by VisibilityClause: only the records they logged.
+        // separately by VisibilityClause (RecordScope).
         private static readonly string[] RecordsRoles = { "SuperAdmin", "Admin", "Employee" };
 
         private enum RecordsAccess { Allowed, NotLoggedIn, Forbidden }
@@ -284,15 +284,16 @@ namespace DTIOneLink.Controllers
                     new { message = "Your account is not allowed to use Records Management." });
 
         // Row-level visibility, applied in SQL so hidden rows never leave the
-        // database. Every user — Admin and SuperAdmin included — only ever
-        // sees the records they logged (CreatedByUserId). Records with no
-        // stored owner (logged before the owner column existed) are visible
-        // to nobody until an owner is assigned in the database.
-        private static string VisibilityClause(RecordsUser user) => @"
-(
-    r.CreatedByUserId IS NOT NULL
-    AND r.CreatedByUserId = @UserId
-)";
+        // database. The policy lives in RecordScope (shared with Reports):
+        // SuperAdmin office-wide; Admin their division plus their own;
+        // everyone else only the records they logged. Every query using this
+        // must call AddVisibilityParameters.
+        private static string VisibilityClause(RecordsUser user) =>
+            RecordScope.VisibilityClause(user.CanApprove, user.CanManage);
+
+        // The records-manager override, limited to the manager's own division.
+        private static bool ManagesDivisionOf(RecordsUser user, string? recordDepartment) =>
+            RecordScope.ManagesDivisionOf(user.CanManage, user.Department, recordDepartment);
 
         // Builds "@Prefix0, @Prefix1, ..." for a NOT IN over a standard list.
         private static string AddListParameters(SqlCommand cmd, string prefix, string[] values)
@@ -326,6 +327,7 @@ namespace DTIOneLink.Controllers
         private static void AddVisibilityParameters(SqlCommand cmd, RecordsUser user)
         {
             cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+            cmd.Parameters.Add("@Department", SqlDbType.NVarChar, 100).Value = (object?)user.Department ?? DBNull.Value;
         }
 
         // Records dates are calendar dates in the office's time zone.
@@ -345,7 +347,11 @@ namespace DTIOneLink.Controllers
         // system never disposes of anything.
         private static string? RetentionState(RecordRow row)
         {
-            if (row.RetentionDueDate == null || !string.Equals(row.RecordStatus, "Retention", StringComparison.OrdinalIgnoreCase))
+            // The same states the dashboards count (RecordOverviewCounts): the
+            // hourly job's move from Retention to Disposal must not remove the
+            // highlight while no disposal request has been filed.
+            if (row.RetentionDueDate == null ||
+                !RecordOverviewCounts.NotYetRequestedStatuses.Contains(row.RecordStatus, StringComparer.OrdinalIgnoreCase))
             {
                 return null;
             }
@@ -366,11 +372,14 @@ namespace DTIOneLink.Controllers
         // just means a re-download would differ from what was already
         // handed out.
         private static bool CanEditRow(RecordRow row, RecordsUser user) =>
-            RecordAttachmentAccess.CanManage(row.CreatedByUserId, user.UserId);
+            RecordAttachmentAccess.CanManage(row.CreatedByUserId, user.UserId, ManagesDivisionOf(user, row.OwningDepartment));
 
-        // Disposal is the record owner's call (see SetDisposalStatus).
+        // Disposal is the record owner's call, or the records manager's
+        // (Admin, ManageRecords) — additive (OPD, 2026-10-23), not
+        // exclusive; see SetDisposalStatus and RecordAttachmentAccess's
+        // own comment.
         private static bool CanDisposeRow(RecordRow row, RecordsUser user) =>
-            RecordAttachmentAccess.CanManage(row.CreatedByUserId, user.UserId);
+            RecordAttachmentAccess.CanManage(row.CreatedByUserId, user.UserId, ManagesDivisionOf(user, row.OwningDepartment));
 
         private static object ToClientRow(RecordRow row, RecordsUser user)
         {
@@ -383,6 +392,7 @@ namespace DTIOneLink.Controllers
                 RecordDate = row.RecordDate?.ToString("yyyy-MM-dd"),
                 RetentionDueDate = row.RetentionDueDate?.ToString("yyyy-MM-dd"),
                 RetentionState = RetentionState(row),
+                row.AttachmentCount,
                 ApprovedByName = row.ApprovedByName,
                 ApprovedAt = row.ApprovedAt?.ToString("yyyy-MM-dd"),
                 CanEdit = CanEditRow(row, user),
@@ -409,10 +419,11 @@ namespace DTIOneLink.Controllers
             public DateTime? ApprovedAt { get; init; }
             public int? CreatedByUserId { get; init; }
             public int? MasterlistId { get; init; }
+            public int AttachmentCount { get; init; }
         }
 
         [HttpGet]
-        public IActionResult Index()
+        public IActionResult Index(string? view = null)
         {
             var access = CheckAccess(out var user);
             if (access == RecordsAccess.NotLoggedIn)
@@ -428,17 +439,16 @@ namespace DTIOneLink.Controllers
             // action endpoints enforce the same rules on their own.
             ViewBag.CanManageRecords = user.CanManage;
             ViewBag.CanApproveRecords = user.CanApprove;
+            ViewBag.WorkspaceView = string.Equals(view, "masterlists", StringComparison.OrdinalIgnoreCase) ? "masterlists" : "records";
             return View();
         }
 
-        // GET: /Records/Overview — a compact summary for the Dashboard.
+        // GET: /Records/Overview — a compact summary for all three dashboards.
         //
-        // Every role: how many active (RecordStatus = 'Retention') records
-        // this user has logged, how many are due for disposal review soon
-        // or already overdue (same thresholds as the per-row reminder
-        // colours, see RetentionState), and how many masterlists they've
-        // saved. Scoped the same as everywhere else in Records: only the
-        // records this user logged (VisibilityClause).
+        // Counts the records this user may see (VisibilityClause) using the
+        // definitions in RecordOverviewCounts: total still in the lifecycle,
+        // due soon, and needing disposal review ("overdue" in the response).
+        // Also how many masterlists this user has saved.
         [HttpGet]
         public IActionResult Overview()
         {
@@ -457,18 +467,19 @@ namespace DTIOneLink.Controllers
                 int total, dueSoon, overdue;
                 using (var cmd = new SqlCommand($@"
 SELECT
-    COUNT(*),
-    SUM(CASE WHEN r.RetentionDueDate IS NOT NULL AND r.RetentionDueDate <= @Today THEN 1 ELSE 0 END),
-    SUM(CASE WHEN r.RetentionDueDate IS NOT NULL AND r.RetentionDueDate > @Today AND r.RetentionDueDate <= @SoonLimit THEN 1 ELSE 0 END)
+    SUM(CASE WHEN {RecordOverviewCounts.TotalCondition} THEN 1 ELSE 0 END),
+    SUM(CASE WHEN {RecordOverviewCounts.NeedsReviewCondition} THEN 1 ELSE 0 END),
+    SUM(CASE WHEN {RecordOverviewCounts.DueSoonCondition} THEN 1 ELSE 0 END)
 FROM {source}
-WHERE {VisibilityClause(user)} AND r.RecordStatus = 'Retention'", conn))
+WHERE {VisibilityClause(user)}", conn))
                 {
                     AddVisibilityParameters(cmd, user);
                     cmd.Parameters.Add("@Today", SqlDbType.Date).Value = today;
                     cmd.Parameters.Add("@SoonLimit", SqlDbType.Date).Value = today.AddMonths(RecordRetentionReminder.ReminderMonths);
                     using var reader = cmd.ExecuteReader();
                     reader.Read();
-                    total = reader.GetInt32(0);
+                    // SUM is NULL when the viewer can see no records at all.
+                    total = reader.IsDBNull(0) ? 0 : reader.GetInt32(0);
                     overdue = reader.IsDBNull(1) ? 0 : reader.GetInt32(1);
                     dueSoon = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
                 }
@@ -494,7 +505,7 @@ WHERE {VisibilityClause(user)} AND r.RecordStatus = 'Retention'", conn))
         // GET: /Records/GetAll?q=&medium=&access=&retention=&status=
         // Loads the list, filtered on the server. Every filter is optional.
         [HttpGet]
-        public IActionResult GetAll(string? q, string? medium, string? access, string? retention, string? status)
+        public IActionResult GetAll(string? q, string? medium, string? access, string? retention, string? status, string? scope = null)
         {
             var accessResult = CheckAccess(out var user);
             if (accessResult != RecordsAccess.Allowed || user == null)
@@ -504,7 +515,9 @@ WHERE {VisibilityClause(user)} AND r.RecordStatus = 'Retention'", conn))
 
             try
             {
-                return Json(LoadRecords(user, q, medium, access, retention, status));
+                var allVisible = string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase);
+                return Json(LoadRecordRows(user, q, medium, access, retention, status, allVisible)
+                    .Select(row => ToClientRow(row, user)));
             }
             catch (Exception ex)
             {
@@ -520,7 +533,11 @@ WHERE {VisibilityClause(user)} AND r.RecordStatus = 'Retention'", conn))
         // dynamic.
         private static readonly string[] RecordStatuses = RecordDisposalWorkflow.AllStatuses;
 
-        private List<object> LoadRecords(RecordsUser user, string? q, string? medium, string? access, string? retention, string? status = null)
+        // The working table (default) or, with allVisible, every record this
+        // user may see — the same RecordScope the dashboards and Reports use.
+        // recordId narrows it to one record for the details page.
+        private List<RecordRow> LoadRecordRows(RecordsUser user, string? q, string? medium, string? access, string? retention,
+            string? status = null, bool allVisible = false, int? recordId = null)
         {
             using var conn = new SqlConnection(_connectionString);
             conn.Open();
@@ -536,7 +553,8 @@ WHERE {VisibilityClause(user)} AND r.RecordStatus = 'Retention'", conn))
 SELECT r.RecordId, r.Code, r.Title, r.Medium, r.Location, r.PeriodCovered,
        r.FilingSystem, r.AccessControl, r.RetentionPeriod,
        r.RecordStatus, r.OwningDepartment, r.RecordDate, r.RetentionDueDate")
-                .Append(approvalSelect).Append(", r.CreatedByUserId").Append(masterlistSelect).Append(@"
+                .Append(approvalSelect).Append(", r.CreatedByUserId").Append(masterlistSelect)
+                .Append(", (SELECT COUNT(*) FROM RecordAttachments ra WHERE ra.RecordId = r.RecordId) AS AttachmentCount").Append(@"
 FROM ").Append(source).Append(approvalJoin).Append(@"
 WHERE ").Append(VisibilityClause(user));
 
@@ -547,9 +565,29 @@ WHERE ").Append(VisibilityClause(user));
             // masterlist, plus the records of the masterlist the user has
             // reopened to add to (if any). Saved ones stay in the database
             // (for retention reminders and Reports) and live in their file.
-            if (HasMasterlists(conn))
+            //
+            // The unsaved (MasterlistId IS NULL) half is always scoped to
+            // the viewer's own CreatedByUserId, even for a manager/approver
+            // who can otherwise see more under VisibilityClause above —
+            // an unsaved record is someone's own in-progress draft, and
+            // SaveMasterlist only ever saves the clicking user's own rows
+            // (see its own WHERE CreatedByUserId = @UserId below), so
+            // showing every OTHER user's still-unsaved drafts here too made
+            // a manager's own Save look like it silently failed (every
+            // other person's drafts stayed visible afterward) — the actual,
+            // narrow bug commit fd46666 (2026-10-31) was trying to fix, just
+            // fixed by collapsing VisibilityClause instead of scoping this
+            // one query. A reopened, already-SAVED masterlist
+            // (@OpenMasterlistId) is shared record data, not a personal
+            // draft, so it stays under the full VisibilityClause scope.
+            if (recordId.HasValue)
             {
-                sql.Append(" AND (r.MasterlistId IS NULL OR r.MasterlistId = @OpenMasterlistId)");
+                sql.Append(" AND r.RecordId = @OneRecordId");
+                cmd.Parameters.Add("@OneRecordId", SqlDbType.Int).Value = recordId.Value;
+            }
+            else if (!allVisible && HasMasterlists(conn))
+            {
+                sql.Append(" AND ((r.MasterlistId IS NULL AND r.CreatedByUserId = @UserId) OR r.MasterlistId = @OpenMasterlistId)");
                 cmd.Parameters.Add("@OpenMasterlistId", SqlDbType.Int).Value =
                     (object?)HttpContext.Session.GetInt32(OpenMasterlistSessionKey) ?? DBNull.Value;
             }
@@ -601,11 +639,11 @@ WHERE ").Append(VisibilityClause(user));
                 switch (retention.Trim().ToLowerInvariant())
                 {
                     case "overdue":
-                        sql.Append(" AND r.RetentionDueDate <= @Today");
+                        sql.Append(" AND ").Append(RecordOverviewCounts.NeedsReviewCondition);
                         cmd.Parameters.Add("@Today", SqlDbType.Date).Value = today;
                         break;
                     case "due-soon":
-                        sql.Append(" AND r.RetentionDueDate > @Today AND r.RetentionDueDate <= @SoonLimit");
+                        sql.Append(" AND ").Append(RecordOverviewCounts.DueSoonCondition);
                         cmd.Parameters.Add("@Today", SqlDbType.Date).Value = today;
                         cmd.Parameters.Add("@SoonLimit", SqlDbType.Date).Value = today.AddMonths(RecordRetentionReminder.ReminderMonths);
                         break;
@@ -627,7 +665,7 @@ WHERE ").Append(VisibilityClause(user));
                 if (statusFilter != null)
                 {
                     sql.Append(" AND r.RecordStatus = @Status");
-                    cmd.Parameters.Add("@Status", SqlDbType.NVarChar, 20).Value = statusFilter;
+                    cmd.Parameters.Add("@Status", SqlDbType.NVarChar, 30).Value = statusFilter;
                 }
             }
 
@@ -637,7 +675,7 @@ WHERE ").Append(VisibilityClause(user));
             sql.Append(" ORDER BY r.RecordId ASC");
             cmd.CommandText = sql.ToString();
 
-            var results = new List<object>();
+            var results = new List<RecordRow>();
             using (var reader = cmd.ExecuteReader())
             {
                 while (reader.Read())
@@ -660,9 +698,10 @@ WHERE ").Append(VisibilityClause(user));
                         ApprovedByName = reader.IsDBNull(13) ? null : reader.GetString(13),
                         ApprovedAt = reader.IsDBNull(14) ? null : reader.GetDateTime(14),
                         CreatedByUserId = reader.IsDBNull(15) ? null : reader.GetInt32(15),
-                        MasterlistId = reader.IsDBNull(16) ? null : reader.GetInt32(16)
+                        MasterlistId = reader.IsDBNull(16) ? null : reader.GetInt32(16),
+                        AttachmentCount = reader.GetInt32(17)
                     };
-                    results.Add(ToClientRow(row, user));
+                    results.Add(row);
                 }
             }
 
@@ -909,13 +948,14 @@ WHERE ").Append(VisibilityClause(user));
         // back too so Update can recompute RetentionDueDate from the record's
         // real logging date, not "today" — editing an old record must not
         // silently shift its due date to be computed as if logged today.
-        private (int? CreatedByUserId, DateTime? RecordDate, string RecordStatus)? LoadRecordState(SqlConnection conn, int recordId)
+        private (int? CreatedByUserId, DateTime? RecordDate, string RecordStatus, string? OwningDepartment)? LoadRecordState(SqlConnection conn, int recordId)
         {
             var hasSystemColumns = HasSystemColumns(conn);
             var createdByCol = hasSystemColumns ? "CreatedByUserId" : "NULL";
             var recordDateCol = hasSystemColumns ? "RecordDate" : "NULL";
             var statusCol = hasSystemColumns ? "RecordStatus" : "'Retention'";
-            using var cmd = new SqlCommand($"SELECT {createdByCol}, {recordDateCol}, {statusCol} FROM Records WHERE RecordId = @Id", conn);
+            var departmentCol = hasSystemColumns ? "OwningDepartment" : "NULL";
+            using var cmd = new SqlCommand($"SELECT {createdByCol}, {recordDateCol}, {statusCol}, {departmentCol} FROM Records WHERE RecordId = @Id", conn);
             cmd.Parameters.Add("@Id", SqlDbType.Int).Value = recordId;
             using var reader = cmd.ExecuteReader();
             if (!reader.Read())
@@ -925,7 +965,8 @@ WHERE ").Append(VisibilityClause(user));
             return (
                 reader.IsDBNull(0) ? null : reader.GetInt32(0),
                 reader.IsDBNull(1) ? null : reader.GetDateTime(1),
-                reader.IsDBNull(2) ? "Retention" : reader.GetString(2)
+                reader.IsDBNull(2) ? "Retention" : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3)
             );
         }
 
@@ -969,11 +1010,11 @@ WHERE ").Append(VisibilityClause(user));
                 {
                     return NotFound(new { message = "Record not found." });
                 }
-                var (createdByUserId, _, _) = state.Value;
+                var (createdByUserId, _, _, recordDepartment) = state.Value;
 
-                if (!RecordAttachmentAccess.CanManage(createdByUserId, user.UserId))
+                if (!RecordAttachmentAccess.CanManage(createdByUserId, user.UserId, ManagesDivisionOf(user, recordDepartment)))
                 {
-                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only edit a record you logged yourself." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only edit a record you logged yourself, unless you're a records manager." });
                 }
 
                 var hasSystemColumns = HasSystemColumns(conn);
@@ -1061,11 +1102,11 @@ WHERE ").Append(VisibilityClause(user));
                 {
                     return NotFound(new { message = "Record not found." });
                 }
-                var (createdByUserId, _, _) = state.Value;
+                var (createdByUserId, _, _, recordDepartment) = state.Value;
 
-                if (!RecordAttachmentAccess.CanManage(createdByUserId, user.UserId))
+                if (!RecordAttachmentAccess.CanManage(createdByUserId, user.UserId, ManagesDivisionOf(user, recordDepartment)))
                 {
-                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only delete a record you logged yourself." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only delete a record you logged yourself, unless you're a records manager." });
                 }
 
                 // RecordAttachments cascades from Records (ON DELETE CASCADE),
@@ -1086,6 +1127,9 @@ WHERE ").Append(VisibilityClause(user));
                     }
                 }
 
+                var holding = LockerFoldersHolding(conn,
+                    "a.AttachmentId IN (SELECT Id FROM RecordAttachments WHERE RecordId = @Id)", id);
+
                 using (var cmd = new SqlCommand("DELETE FROM Records WHERE RecordId = @Id", conn))
                 {
                     cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
@@ -1095,6 +1139,8 @@ WHERE ").Append(VisibilityClause(user));
                         return NotFound(new { message = "Record not found." });
                     }
                 }
+
+                TouchLockerFolders(conn, holding);
 
                 // Best-effort, same as DeleteAttachment: the DB state is
                 // already correct either way, a stray file left behind is
@@ -1153,9 +1199,19 @@ WHERE ").Append(VisibilityClause(user));
                     return StatusCode(StatusCodes.Status500InternalServerError, new { message = GenericSaveError });
                 }
 
+                // Deliberately no CreatedByUserId restriction here — approval
+                // is the PD signing off on records other people logged
+                // (that's the entire point of the role, restored 2026-11-05
+                // after commit fd46666 accidentally scoped this to
+                // self-approval only — see VisibilityClause's own comment
+                // for the full history). user.CanApprove above is already
+                // the complete authorization check for this action; a
+                // RecordId-only WHERE here means rows == 0 now genuinely
+                // only means "that record doesn't exist", not a disguised
+                // 403 — no separate NotFound-vs-Forbidden ambiguity left.
                 using var cmd = new SqlCommand(@"
 UPDATE Records SET ApprovedByUserId = @ApproverId, ApprovedAt = SYSUTCDATETIME()
-WHERE RecordId = @RecordId AND CreatedByUserId = @ApproverId", conn);
+WHERE RecordId = @RecordId", conn);
                 cmd.Parameters.Add("@ApproverId", SqlDbType.Int).Value = user.UserId;
                 cmd.Parameters.Add("@RecordId", SqlDbType.Int).Value = id;
                 var rows = cmd.ExecuteNonQuery();
@@ -1291,10 +1347,10 @@ WHERE RecordId = @RecordId AND CreatedByUserId = @ApproverId", conn);
                 {
                     return NotFound(new { message = "Record not found." });
                 }
-                var (ownerOfRecord, _, currentStatus) = state.Value;
-                if (!RecordAttachmentAccess.CanManage(ownerOfRecord, user.UserId))
+                var (ownerOfRecord, _, currentStatus, recordDepartment) = state.Value;
+                if (!RecordAttachmentAccess.CanManage(ownerOfRecord, user.UserId, ManagesDivisionOf(user, recordDepartment)))
                 {
-                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only update the disposal status of a record you logged yourself." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only update the disposal status of a record you logged yourself, unless you're a records manager." });
                 }
 
                 if (!RecordDisposalWorkflow.CanTransition(currentStatus, newStatus))
@@ -1405,21 +1461,58 @@ VALUES (@RecordId, @EventType, SYSUTCDATETIME(), @ActorUserId, @AuthorityReferen
                 using var conn = new SqlConnection(_connectionString);
                 conn.Open();
 
-                var model = new RecordTimelineViewModel { RecordId = id };
-                using (var cmd = new SqlCommand($@"
-SELECT Code, Title, RecordStatus FROM Records
-WHERE RecordId = @Id AND ({VisibilityClause(user)})", conn))
+                // The same visibility rule as the list: a record this user
+                // may not see is simply not found.
+                var row = LoadRecordRows(user, null, null, null, null, recordId: id).SingleOrDefault();
+                if (row == null)
+                {
+                    return NotFound();
+                }
+
+                var model = new RecordTimelineViewModel
+                {
+                    RecordId = id,
+                    Code = row.Code,
+                    Title = row.Title,
+                    CurrentStatus = row.RecordStatus,
+                    Medium = row.Medium,
+                    Location = row.Location,
+                    PeriodCovered = row.PeriodCovered,
+                    FilingSystem = row.FilingSystem,
+                    AccessControl = row.AccessControl,
+                    RetentionPeriod = row.RetentionPeriod,
+                    RetentionDueDate = row.RetentionDueDate,
+                    RetentionState = RetentionState(row),
+                    OwningDepartment = row.OwningDepartment,
+                    ApprovedByName = row.ApprovedByName,
+                    ApprovedAt = row.ApprovedAt,
+                    CanEdit = CanEditRow(row, user),
+                    CanDispose = CanDisposeRow(row, user),
+                    CanApprove = user.CanApprove,
+                    ClientRow = ToClientRow(row, user),
+                };
+
+                using (var cmd = new SqlCommand("SELECT FullName FROM Users WHERE Id = @Id", conn))
+                {
+                    cmd.Parameters.Add("@Id", SqlDbType.Int).Value = (object?)row.CreatedByUserId ?? DBNull.Value;
+                    model.LoggedByName = cmd.ExecuteScalar() as string;
+                }
+
+                using (var cmd = new SqlCommand(@"
+SELECT a.Id, a.FileName, a.FileSizeBytes, a.UploadedAt, u.FullName
+FROM RecordAttachments a
+LEFT JOIN Users u ON u.Id = a.UploadedByUserId
+WHERE a.RecordId = @Id
+ORDER BY a.UploadedAt ASC, a.Id ASC", conn))
                 {
                     cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
-                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
                     using var reader = cmd.ExecuteReader();
-                    if (!reader.Read())
+                    while (reader.Read())
                     {
-                        return NotFound();
+                        model.Attachments.Add(new RecordDetailAttachment(
+                            reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2), reader.GetDateTime(3),
+                            reader.IsDBNull(4) ? null : reader.GetString(4)));
                     }
-                    model.Code = reader.GetString(0);
-                    model.Title = reader.GetString(1);
-                    model.CurrentStatus = reader.IsDBNull(2) ? RecordDisposalWorkflow.Retention : reader.GetString(2);
                 }
 
                 using (var cmd = new SqlCommand(@"
@@ -1496,10 +1589,10 @@ ORDER BY e.OccurredAt ASC, e.Id ASC", conn))
                 {
                     return NotFound(new { message = "Record not found." });
                 }
-                var (ownerOfRecord, _, _) = state.Value;
-                if (!RecordAttachmentAccess.CanManage(ownerOfRecord, user.UserId))
+                var (ownerOfRecord, _, _, recordDepartment) = state.Value;
+                if (!RecordAttachmentAccess.CanManage(ownerOfRecord, user.UserId, ManagesDivisionOf(user, recordDepartment)))
                 {
-                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only attach files to a record you logged yourself." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only attach files to a record you logged yourself, unless you're a records manager." });
                 }
 
                 Directory.CreateDirectory(AttachmentStorageRoot);
@@ -1511,10 +1604,12 @@ ORDER BY e.OccurredAt ASC, e.Id ASC", conn))
                     await file.CopyToAsync(stream);
                 }
 
+                int attachmentId;
                 try
                 {
                     using var cmd = new SqlCommand(@"
 INSERT INTO RecordAttachments (RecordId, FileName, StoredFileName, ContentType, FileSizeBytes, UploadedByUserId, UploadedAt)
+OUTPUT INSERTED.Id
 VALUES (@RecordId, @FileName, @StoredFileName, @ContentType, @FileSizeBytes, @UploadedByUserId, SYSUTCDATETIME())", conn);
                     cmd.Parameters.Add("@RecordId", SqlDbType.Int).Value = recordId;
                     cmd.Parameters.Add("@FileName", SqlDbType.NVarChar, 260).Value = Path.GetFileName(file.FileName);
@@ -1522,7 +1617,7 @@ VALUES (@RecordId, @FileName, @StoredFileName, @ContentType, @FileSizeBytes, @Up
                     cmd.Parameters.Add("@ContentType", SqlDbType.NVarChar, 100).Value = (object?)file.ContentType ?? DBNull.Value;
                     cmd.Parameters.Add("@FileSizeBytes", SqlDbType.BigInt).Value = file.Length;
                     cmd.Parameters.Add("@UploadedByUserId", SqlDbType.Int).Value = user.UserId;
-                    await cmd.ExecuteNonQueryAsync();
+                    attachmentId = (int)(await cmd.ExecuteScalarAsync())!;
                 }
                 catch
                 {
@@ -1535,7 +1630,8 @@ VALUES (@RecordId, @FileName, @StoredFileName, @ContentType, @FileSizeBytes, @Up
                     throw;
                 }
 
-                return Json(new { ok = true });
+                // The id lets the Digital Locker file the upload into a folder.
+                return Json(new { ok = true, id = attachmentId });
             }
             catch (Exception ex)
             {
@@ -1569,7 +1665,7 @@ JOIN Records r ON r.RecordId = a.RecordId
 WHERE a.Id = @Id AND ({VisibilityClause(user)})", conn))
                 {
                     cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
-                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    AddVisibilityParameters(cmd, user);
                     using var reader = cmd.ExecuteReader();
                     if (!reader.Read())
                     {
@@ -1613,8 +1709,9 @@ WHERE a.Id = @Id AND ({VisibilityClause(user)})", conn))
 
                 int? createdByUserId;
                 string storedFileName;
+                string? recordDepartment;
                 using (var cmd = new SqlCommand(@"
-SELECT r.CreatedByUserId, a.StoredFileName
+SELECT r.CreatedByUserId, a.StoredFileName, r.OwningDepartment
 FROM RecordAttachments a
 JOIN Records r ON r.RecordId = a.RecordId
 WHERE a.Id = @Id", conn))
@@ -1627,18 +1724,22 @@ WHERE a.Id = @Id", conn))
                     }
                     createdByUserId = reader.IsDBNull(0) ? null : reader.GetInt32(0);
                     storedFileName = reader.GetString(1);
+                    recordDepartment = reader.IsDBNull(2) ? null : reader.GetString(2);
                 }
 
-                if (!RecordAttachmentAccess.CanManage(createdByUserId, user.UserId))
+                if (!RecordAttachmentAccess.CanManage(createdByUserId, user.UserId, ManagesDivisionOf(user, recordDepartment)))
                 {
-                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only remove attachments from a record you logged yourself." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only remove attachments from a record you logged yourself, unless you're a records manager." });
                 }
+
+                var holding = LockerFoldersHolding(conn, "a.AttachmentId = @Id", id);
 
                 using (var cmd = new SqlCommand("DELETE FROM RecordAttachments WHERE Id = @Id", conn))
                 {
                     cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
                     cmd.ExecuteNonQuery();
                 }
+                TouchLockerFolders(conn, holding);
 
                 try
                 {
@@ -1668,7 +1769,9 @@ WHERE a.Id = @Id", conn))
         // each card shows a lock icon when its record's AccessControl is
         // Confidential, unlocked otherwise — a visual cue only, same data,
         // not an additional access gate (none exists for Confidential
-        // today beyond VisibilityClause itself).
+        // today beyond VisibilityClause itself). Also loads the viewer's
+        // own LockerFolders + LockerFolderAssignments: a personal
+        // organizational layer, never a second access-control system.
         [HttpGet]
         public IActionResult FileBrowser()
         {
@@ -1688,38 +1791,407 @@ WHERE a.Id = @Id", conn))
                 conn.Open();
 
                 var items = new List<RecordAttachmentViewModel>();
-                using var cmd = new SqlCommand($@"
+                using (var cmd = new SqlCommand($@"
 SELECT a.Id, a.FileName, a.FileSizeBytes, a.UploadedAt, u.FullName,
-       r.RecordId, r.Code, r.Title, r.AccessControl
+       r.RecordId, r.Code, r.Title, r.AccessControl, lf.Id, lf.Name
 FROM RecordAttachments a
 JOIN Records r ON r.RecordId = a.RecordId
 LEFT JOIN Users u ON u.Id = a.UploadedByUserId
+LEFT JOIN LockerFolderAssignments lfa ON lfa.AttachmentId = a.Id AND lfa.UserId = @UserId
+LEFT JOIN LockerFolders lf ON lf.Id = lfa.FolderId
 WHERE {VisibilityClause(user)}
-ORDER BY a.UploadedAt DESC", conn);
-                cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
+ORDER BY a.UploadedAt DESC", conn))
                 {
-                    items.Add(new RecordAttachmentViewModel
+                    AddVisibilityParameters(cmd, user);
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
                     {
-                        AttachmentId = reader.GetInt32(0),
-                        FileName = reader.GetString(1),
-                        FileSizeBytes = reader.GetInt64(2),
-                        UploadedAt = reader.GetDateTime(3),
-                        UploadedByName = reader.IsDBNull(4) ? null : reader.GetString(4),
-                        RecordId = reader.GetInt32(5),
-                        RecordCode = reader.GetString(6),
-                        RecordTitle = reader.GetString(7),
-                        AccessControl = reader.GetString(8),
-                    });
+                        items.Add(new RecordAttachmentViewModel
+                        {
+                            AttachmentId = reader.GetInt32(0),
+                            FileName = reader.GetString(1),
+                            FileSizeBytes = reader.GetInt64(2),
+                            UploadedAt = reader.GetDateTime(3),
+                            UploadedByName = reader.IsDBNull(4) ? null : reader.GetString(4),
+                            RecordId = reader.GetInt32(5),
+                            RecordCode = reader.GetString(6),
+                            RecordTitle = reader.GetString(7),
+                            AccessControl = reader.GetString(8),
+                            FolderId = reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                            FolderName = reader.IsDBNull(10) ? null : reader.GetString(10),
+                        });
+                    }
                 }
 
-                return View(items);
+                var folders = new List<LockerFolderViewModel>();
+                using (var cmd = new SqlCommand(@"
+SELECT lf.Id, lf.Name, (SELECT COUNT(*) FROM LockerFolderAssignments lfa WHERE lfa.FolderId = lf.Id),
+       COALESCE(lf.UpdatedAt, lf.CreatedAt)
+FROM LockerFolders lf
+WHERE lf.UserId = @UserId
+ORDER BY lf.Name", conn))
+                {
+                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        folders.Add(new LockerFolderViewModel
+                        {
+                            Id = reader.GetInt32(0),
+                            Name = reader.GetString(1),
+                            FileCount = reader.GetInt32(2),
+                            ModifiedAt = reader.GetDateTime(3),
+                        });
+                    }
+                }
+
+                // Matches RecordAttachmentAccess.CanManage's real gate on
+                // UploadAttachment: SuperAdmin has ApproveRecords only, never
+                // ManageRecords, and never reaches it. Admin/Employee can
+                // both end up eligible (Admin via ManageRecords, Employee via
+                // owning the record itself) — the upload form's own record
+                // picker, populated client-side from records the server
+                // already told the user they can manage, is the real gate;
+                // this flag only controls whether the button renders at all.
+                var canUpload = !string.Equals(HttpContext.Session.GetString("UserRole"), "SuperAdmin", StringComparison.OrdinalIgnoreCase);
+
+                return View(new FileBrowserViewModel { Attachments = items, Folders = folders, CanUpload = canUpload });
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to load the record file browser.");
                 return StatusCode(StatusCodes.Status500InternalServerError);
+            }
+        }
+
+        // GET: /Records/ManageableRecords — every record this user is
+        // allowed to attach a file to (RecordAttachmentAccess.CanManage: the
+        // record's own creator, or a records manager). Deliberately queries
+        // the real Records table directly rather than reusing GetAll/
+        // LoadRecords, which scopes its "unsaved MasterlistId IS NULL" half
+        // to the viewer's own drafts only — a manager needs to see every
+        // record they can manage here, not just their own in-progress ones.
+        [HttpGet]
+        public IActionResult ManageableRecords()
+        {
+            var access = CheckAccess(out var user);
+            if (access != RecordsAccess.Allowed || user == null)
+            {
+                return AccessDeniedJson(access);
+            }
+
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+                var source = HasSystemColumns(conn) ? "Records r" : LegacyRecordsSource;
+
+                var items = new List<object>();
+                using var cmd = new SqlCommand($@"
+SELECT r.RecordId, r.Code, r.Title
+FROM {source}
+WHERE ({VisibilityClause(user)}) AND (@CanManage = 1 OR r.CreatedByUserId = @UserId)
+ORDER BY r.Code", conn);
+                AddVisibilityParameters(cmd, user);
+                cmd.Parameters.Add("@CanManage", SqlDbType.Bit).Value = user.CanManage;
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    items.Add(new { recordId = reader.GetInt32(0), code = reader.GetString(1), title = reader.GetString(2) });
+                }
+
+                return Json(items);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to load manageable records for the Digital Locker upload picker.");
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = GenericLoadError });
+            }
+        }
+
+        // ── Digital Locker folders (personal, per-user; see AddLockerFolders) ──
+
+        private const int MaxFolderNameLength = 100;
+
+        // A folder's date as the locker lists it, like a file manager:
+        // "9/4/2026 4:43 PM", Philippine time.
+        public static string FolderDate(DateTime utc) =>
+            TimeZoneHelper.ToPhilippineTime(utc).ToString("M/d/yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+
+        // Folders (anyone's) holding the matching files. "match" is one of the
+        // fixed conditions in this file, never input.
+        private List<int> LockerFoldersHolding(SqlConnection conn, string match, int id)
+        {
+            var folders = new List<int>();
+            try
+            {
+                using var cmd = new SqlCommand("SELECT DISTINCT a.FolderId FROM LockerFolderAssignments a WHERE " + match, conn);
+                cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read()) folders.Add(reader.GetInt32(0));
+            }
+            catch (SqlException ex)
+            {
+                _logger.LogWarning(ex, "Could not list the Digital Locker folders to date.");
+            }
+            return folders;
+        }
+
+        // Marks folders as modified now. A failure only leaves an older date,
+        // so it never fails the change that caused it.
+        private List<(int Id, DateTime At)> TouchLockerFolders(SqlConnection conn, IEnumerable<int> folderIds)
+        {
+            var touched = new List<(int, DateTime)>();
+            try
+            {
+                foreach (var folderId in folderIds.Distinct())
+                {
+                    using var cmd = new SqlCommand("UPDATE LockerFolders SET UpdatedAt = SYSUTCDATETIME() OUTPUT inserted.UpdatedAt WHERE Id = @FolderId", conn);
+                    cmd.Parameters.Add("@FolderId", SqlDbType.Int).Value = folderId;
+                    if (cmd.ExecuteScalar() is DateTime at) touched.Add((folderId, at));
+                }
+            }
+            catch (SqlException ex)
+            {
+                _logger.LogWarning(ex, "Could not update a Digital Locker folder's modified date.");
+            }
+            return touched;
+        }
+
+        // POST: /Records/CreateLockerFolder
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CreateLockerFolder(string name)
+        {
+            var access = CheckAccess(out var user);
+            if (access != RecordsAccess.Allowed || user == null)
+            {
+                return AccessDeniedJson(access);
+            }
+
+            var trimmed = name?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxFolderNameLength)
+            {
+                return BadRequest(new { message = $"Folder name must be 1–{MaxFolderNameLength} characters." });
+            }
+
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+
+                using (var dupe = new SqlCommand("SELECT 1 FROM LockerFolders WHERE UserId = @UserId AND Name = @Name", conn))
+                {
+                    dupe.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    dupe.Parameters.Add("@Name", SqlDbType.NVarChar, MaxFolderNameLength).Value = trimmed;
+                    if (dupe.ExecuteScalar() != null)
+                    {
+                        return Conflict(new { message = $"You already have a folder named \"{trimmed}\"." });
+                    }
+                }
+
+                int newId;
+                DateTime createdAt;
+                using (var cmd = new SqlCommand(@"
+INSERT INTO LockerFolders (UserId, Name)
+OUTPUT inserted.Id, inserted.CreatedAt
+VALUES (@UserId, @Name)", conn))
+                {
+                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    cmd.Parameters.Add("@Name", SqlDbType.NVarChar, MaxFolderNameLength).Value = trimmed;
+                    using var reader = cmd.ExecuteReader();
+                    reader.Read();
+                    newId = reader.GetInt32(0);
+                    createdAt = reader.GetDateTime(1);
+                }
+
+                return Json(new { ok = true, id = newId, name = trimmed, modified = FolderDate(createdAt) });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to create a Digital Locker folder.");
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = GenericSaveError });
+            }
+        }
+
+        // POST: /Records/RenameLockerFolder
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult RenameLockerFolder(int id, string name)
+        {
+            var access = CheckAccess(out var user);
+            if (access != RecordsAccess.Allowed || user == null)
+            {
+                return AccessDeniedJson(access);
+            }
+
+            var trimmed = name?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxFolderNameLength)
+            {
+                return BadRequest(new { message = $"Folder name must be 1–{MaxFolderNameLength} characters." });
+            }
+
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+
+                using (var dupe = new SqlCommand("SELECT 1 FROM LockerFolders WHERE UserId = @UserId AND Name = @Name AND Id <> @Id", conn))
+                {
+                    dupe.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    dupe.Parameters.Add("@Name", SqlDbType.NVarChar, MaxFolderNameLength).Value = trimmed;
+                    dupe.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                    if (dupe.ExecuteScalar() != null)
+                    {
+                        return Conflict(new { message = $"You already have a folder named \"{trimmed}\"." });
+                    }
+                }
+
+                DateTime? renamedAt;
+                // Saving the same name again is not a change.
+                using (var cmd = new SqlCommand(@"
+UPDATE LockerFolders
+SET UpdatedAt = CASE WHEN Name COLLATE Latin1_General_BIN2 = @Name THEN UpdatedAt ELSE SYSUTCDATETIME() END,
+    Name = @Name
+OUTPUT COALESCE(inserted.UpdatedAt, inserted.CreatedAt)
+WHERE Id = @Id AND UserId = @UserId", conn))
+                {
+                    cmd.Parameters.Add("@Name", SqlDbType.NVarChar, MaxFolderNameLength).Value = trimmed;
+                    cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    renamedAt = cmd.ExecuteScalar() as DateTime?;
+                }
+                if (renamedAt == null)
+                {
+                    return NotFound(new { message = "That folder no longer exists." });
+                }
+
+                return Json(new { ok = true, name = trimmed, modified = FolderDate(renamedAt.Value) });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to rename Digital Locker folder {FolderId}.", id);
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = GenericSaveError });
+            }
+        }
+
+        // POST: /Records/DeleteLockerFolder — deletes the folder only;
+        // LockerFolderAssignments cascades, so its files become Unfiled, not
+        // deleted (the actual RecordAttachments rows and files are untouched).
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult DeleteLockerFolder(int id)
+        {
+            var access = CheckAccess(out var user);
+            if (access != RecordsAccess.Allowed || user == null)
+            {
+                return AccessDeniedJson(access);
+            }
+
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+
+                int rows;
+                using (var cmd = new SqlCommand("DELETE FROM LockerFolders WHERE Id = @Id AND UserId = @UserId", conn))
+                {
+                    cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    rows = cmd.ExecuteNonQuery();
+                }
+                if (rows == 0)
+                {
+                    return NotFound(new { message = "That folder no longer exists." });
+                }
+
+                return Json(new { ok = true });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to delete Digital Locker folder {FolderId}.", id);
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = GenericSaveError });
+            }
+        }
+
+        // POST: /Records/MoveAttachmentToFolder — folderId null/0 unfiles it.
+        // Visibility-gated the same way as everything else here (a user may
+        // only file an attachment they can actually see into their own
+        // folder) — this is a personal label, not a new attachment permission.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult MoveAttachmentToFolder(int attachmentId, int? folderId)
+        {
+            var access = CheckAccess(out var user);
+            if (access != RecordsAccess.Allowed || user == null)
+            {
+                return AccessDeniedJson(access);
+            }
+
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+
+                using (var visCheck = new SqlCommand($@"
+SELECT 1 FROM RecordAttachments a JOIN Records r ON r.RecordId = a.RecordId
+WHERE a.Id = @AttachmentId AND ({VisibilityClause(user)})", conn))
+                {
+                    visCheck.Parameters.Add("@AttachmentId", SqlDbType.Int).Value = attachmentId;
+                    AddVisibilityParameters(visCheck, user);
+                    if (visCheck.ExecuteScalar() == null)
+                    {
+                        return NotFound(new { message = "That file is not available to you." });
+                    }
+                }
+
+                if (folderId is int fid)
+                {
+                    using var ownCheck = new SqlCommand("SELECT 1 FROM LockerFolders WHERE Id = @FolderId AND UserId = @UserId", conn);
+                    ownCheck.Parameters.Add("@FolderId", SqlDbType.Int).Value = fid;
+                    ownCheck.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    if (ownCheck.ExecuteScalar() == null)
+                    {
+                        return NotFound(new { message = "That folder no longer exists." });
+                    }
+                }
+
+                int? previous;
+                using (var cmd = new SqlCommand("SELECT FolderId FROM LockerFolderAssignments WHERE AttachmentId = @AttachmentId AND UserId = @UserId", conn))
+                {
+                    cmd.Parameters.Add("@AttachmentId", SqlDbType.Int).Value = attachmentId;
+                    cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    previous = cmd.ExecuteScalar() as int?;
+                }
+                if (previous == folderId)
+                {
+                    return Json(new { ok = true, touched = Array.Empty<object>() });
+                }
+
+                using (var del = new SqlCommand("DELETE FROM LockerFolderAssignments WHERE AttachmentId = @AttachmentId AND UserId = @UserId", conn))
+                {
+                    del.Parameters.Add("@AttachmentId", SqlDbType.Int).Value = attachmentId;
+                    del.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    del.ExecuteNonQuery();
+                }
+
+                if (folderId.HasValue)
+                {
+                    using var ins = new SqlCommand(@"
+INSERT INTO LockerFolderAssignments (UserId, AttachmentId, FolderId) VALUES (@UserId, @AttachmentId, @FolderId)", conn);
+                    ins.Parameters.Add("@UserId", SqlDbType.Int).Value = user.UserId;
+                    ins.Parameters.Add("@AttachmentId", SqlDbType.Int).Value = attachmentId;
+                    ins.Parameters.Add("@FolderId", SqlDbType.Int).Value = folderId.Value;
+                    ins.ExecuteNonQuery();
+                }
+
+                var touched = TouchLockerFolders(conn, new[] { previous, folderId }.OfType<int>());
+                return Json(new { ok = true, touched = touched.Select(f => new { id = f.Id, modified = FolderDate(f.At) }) });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to move attachment {AttachmentId} to a folder.", attachmentId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = GenericSaveError });
             }
         }
 

@@ -26,7 +26,7 @@ public class UserManagementControllerTests
     private const string UnreachableConnectionString =
         "Server=127.0.0.1,1;Database=unreachable;Connect Timeout=1;TrustServerCertificate=True;";
 
-    private static UserManagementController BuildController(string? callerRole, string? callerDepartment = null)
+    private static UserManagementController BuildController(string? callerRole, string? callerDepartment = null, int? callerId = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -44,6 +44,10 @@ public class UserManagementControllerTests
         if (callerDepartment != null)
         {
             httpContext.Session.SetString("UserDepartment", callerDepartment);
+        }
+        if (callerId != null)
+        {
+            httpContext.Session.SetInt32("UserId", callerId.Value);
         }
 
         // Never actually invoked — every test here is rejected by a
@@ -232,5 +236,84 @@ public class UserManagementControllerTests
         var controller = BuildController("SuperAdmin");
 
         await Assert.ThrowsAsync<SqlException>(() => controller.ChangeStanding(1, "SuperAdmin", UserManagementController.Divisions[0]));
+    }
+
+    // ── P14.3 (2026-11-28) ──────────────────────────────────────────────
+    // Investigated a reported "ChangeStanding returns HTTP 200 but the
+    // division change doesn't persist" defect. Root cause, confirmed live
+    // against the real database (not just these unit tests): there was no
+    // persistence bug. The specific QA account used for manual testing
+    // still had open task assignments, so CountOpenWorkAsync correctly
+    // blocked the change (same rule as SetActive) and ChangeStanding
+    // redirected with TempData["DirectoryError"] set — a 302, then a 200
+    // once the browser followed the redirect, which is why it *looked*
+    // like a silent failure. A live test against a clean synthetic account
+    // (no open work) changed role AND department in both directions and
+    // every change persisted correctly in dbo.Users. These tests lock in
+    // the three guards that make that distinction possible, so a future
+    // regression here reads as "guard rejected it" rather than "mystery
+    // 200 that doesn't save."
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Employee")]
+    [InlineData(null)] // no session role at all
+    public async Task ChangeStanding_CallerIsNotSuperAdmin_Returns403BeforeTouchingTheDatabase(string? callerRole)
+    {
+        var controller = BuildController(callerRole);
+
+        var result = await controller.ChangeStanding(1, "Employee", UserManagementController.Divisions[0]);
+
+        var status = Assert.IsType<StatusCodeResult>(result);
+        Assert.Equal(StatusCodes.Status403Forbidden, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangeStanding_InvalidDivisionValue_IsRejectedBeforeTouchingTheDatabase()
+    {
+        var controller = BuildController("SuperAdmin");
+
+        var result = await controller.ChangeStanding(1, "Employee", "Not A Real Division");
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(nameof(UserManagementController.Index), redirect.ActionName);
+        Assert.Equal("Please choose a valid role and division.", controller.TempData["DirectoryError"]);
+    }
+
+    [Fact]
+    public async Task ChangeStanding_InvalidRoleValue_IsRejectedBeforeTouchingTheDatabase()
+    {
+        var controller = BuildController("SuperAdmin");
+
+        var result = await controller.ChangeStanding(1, "SuperDuperAdmin", UserManagementController.Divisions[0]);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(nameof(UserManagementController.Index), redirect.ActionName);
+        Assert.Equal("Please choose a valid role and division.", controller.TempData["DirectoryError"]);
+    }
+
+    [Fact]
+    public async Task ChangeStanding_ActorTargetsOwnAccount_IsRejectedBeforeTouchingTheDatabase()
+    {
+        // Prevents the OPD from locking themselves out by accident.
+        var controller = BuildController("SuperAdmin", callerId: 7);
+
+        var result = await controller.ChangeStanding(7, "Admin", UserManagementController.Divisions[1]);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(nameof(UserManagementController.Index), redirect.ActionName);
+        Assert.Equal("You can't change your own role or division.", controller.TempData["DirectoryError"]);
+    }
+
+    [Fact]
+    public async Task ChangeStanding_ValidRoleAndDepartmentChange_PassesEveryGuardAndReachesTheDatabase()
+    {
+        // A same-role, different-division request (the exact shape of the
+        // live-verified division move) must get all the way through to the
+        // open-work lookup / UPDATE — never short-circuited by an earlier
+        // guard misfiring on an otherwise-valid request.
+        var controller = BuildController("SuperAdmin", callerId: 7);
+
+        await Assert.ThrowsAsync<SqlException>(
+            () => controller.ChangeStanding(1, "Employee", UserManagementController.Divisions[2]));
     }
 }

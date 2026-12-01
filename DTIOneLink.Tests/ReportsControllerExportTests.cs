@@ -177,4 +177,79 @@ public class ReportsControllerExportTests
         var file = Assert.IsType<FileContentResult>(result);
         Assert.Matches(@"^DTI_OneLink_Reports_\d{4}-\d{2}-\d{2}\.xlsx$", file.FileDownloadName);
     }
+
+    // P33: the page lists only the newest 200 history entries, but the
+    // export must hold every one in the period.
+    [Fact]
+    public async Task Export_IncludesEveryHistoryEntry_BeyondThePageLimit()
+    {
+        var (context, employee, activeTask, _) = Seed();
+        for (var n = 0; n < 230; n++)
+        {
+            context.TaskActivities.Add(new TaskActivity { TaskId = activeTask.Id, PerformedByUserId = employee.Id, ActivityType = TaskActivityType.Commented, Details = $"note {n}" });
+        }
+        context.SaveChanges();
+        var controller = BuildController(context, "Employee", employee.Id);
+
+        using var wb = OpenReturnedWorkbook(await controller.Export(null, null, "Task History", null));
+        Assert.Equal(231, wb.Worksheet("Report Items").RowsUsed().Count()); // header + 230
+
+        var listed = Assert.IsType<JsonResult>(await controller.Data(null, null));
+        var items = ((System.Collections.IEnumerable)listed.Value!).Cast<object>().ToList();
+        Assert.Equal(200, items.Count(i => (string)i.GetType().GetProperty("category")!.GetValue(i)! == "Task History"));
+
+        var summary = Assert.IsType<JsonResult>(await controller.Summary(null, null)).Value!;
+        Assert.Equal(230, Read(summary, "historyTotal"));
+    }
+
+    // P33: approvals and returns count decisions in the period, inside the
+    // viewer's scope; an Employee counts only their own submissions.
+    [Fact]
+    public async Task Summary_CountsDecisionsInPeriodAndScope()
+    {
+        var (context, employee, activeTask, completedTask) = Seed();
+        var other = new User { Username = "other", PasswordHash = "x", FullName = "Employee Two", Role = "Employee", Department = "BDD" };
+        context.Users.Add(other);
+        context.SaveChanges();
+        var shared = new TaskAssignment { TaskId = completedTask.Id, UserId = other.Id };
+        var unrelated = new TaskItem { TaskName = "Someone else's", Description = "d", DueDate = DateTime.UtcNow };
+        context.AddRange(shared, unrelated);
+        context.SaveChanges();
+        var elsewhere = new TaskAssignment { TaskId = unrelated.Id, UserId = other.Id };
+        context.TaskAssignments.Add(elsewhere);
+        context.SaveChanges();
+        var mine = context.TaskAssignments.Single(a => a.TaskId == completedTask.Id && a.UserId == employee.Id);
+
+        // 2026-10-15 in the Philippines.
+        var inPeriod = new DateTime(2026, 10, 15, 2, 0, 0, DateTimeKind.Utc);
+        void Decide(TaskAssignment a, string? decision, DateTime? at) => context.TaskSubmissions.Add(
+            new TaskSubmission { TaskId = a.TaskId, TaskAssignmentId = a.Id, Decision = decision, DecidedAt = at });
+        Decide(mine, "returned", inPeriod);
+        Decide(mine, "approved", inPeriod);
+        Decide(shared, "approved", inPeriod);            // same task: a second approval
+        Decide(elsewhere, "approved", inPeriod);         // outside the employee's tasks
+        Decide(mine, "approved", inPeriod.AddMonths(-1)); // before the period
+        Decide(mine, null, null);                         // still waiting
+        context.SaveChanges();
+
+        var own = Assert.IsType<JsonResult>(await BuildController(context, "Employee", employee.Id).Summary("2026-10-01", "2026-10-31")).Value!;
+        Assert.Equal(1, Read(own, "approvals"));
+        Assert.Equal(1, Read(own, "returns"));
+
+        var office = Assert.IsType<JsonResult>(await BuildController(context, "SuperAdmin", 999).Summary("2026-10-01", "2026-10-31")).Value!;
+        Assert.Equal(3, Read(office, "approvals"));
+        Assert.Equal(1, Read(office, "returns"));
+    }
+
+    [Fact]
+    public async Task Summary_UnauthorizedRoleAndBadPeriod_AreRefused()
+    {
+        var (context, employee, _, _) = Seed();
+
+        var refused = Assert.IsType<ObjectResult>(await BuildController(context, "Guest", employee.Id).Summary(null, null));
+        Assert.Equal(StatusCodes.Status403Forbidden, refused.StatusCode);
+        Assert.IsType<BadRequestObjectResult>(await BuildController(context, "Employee", employee.Id).Summary("2026-02-01", "2026-01-01"));
+    }
+
+    private static int Read(object value, string name) => (int)value.GetType().GetProperty(name)!.GetValue(value)!;
 }

@@ -1,0 +1,182 @@
+@* Dialogs shared by the Records workspace and Record Details: Add / Edit
+   record, NAP authority, and notices. Behaviour: wwwroot/js/records-common.js.
+   Layout of the form: variation-p1 add-record.html. *@
+
+<dialog class="rp1-dialog rp1-dialog--form" id="record-dialog" aria-labelledby="record-dialog-title">
+    <div class="rp1-dialog__head">
+        <div>
+            <h2 id="record-dialog-title">Add New Record</h2>
+            <p id="record-dialog-desc">Required fields are marked *.</p>
+        </div>
+        <button type="button" class="rp1-dialog__close" id="record-dialog-close" aria-label="Close">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+    </div>
+    <form id="new-entry-form" class="rp1-dialog__form" novalidate autocomplete="off">
+        @Html.AntiForgeryToken()
+        <div class="rp1-dialog__body">
+            <div class="rp1-error-summary" id="record-error-summary" role="alert" tabindex="-1" hidden>
+                <strong>Please fix the following before saving:</strong>
+                <ul id="record-error-list"></ul>
+            </div>
+
+            <fieldset class="rp1-fieldset">
+                <legend>Record Identity</legend>
+                <p class="rp1-fieldset__sub">How this record will be found and referred to later.</p>
+                <div class="rp1-field-row">
+                    <div class="rp1-field" data-field="code">
+                        <label for="code">Code <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <input id="code" name="code" type="text" maxlength="100" aria-required="true" aria-describedby="code-hint code-msg" placeholder="e.g. DTI-REC-01">
+                        <span class="rp1-hint" id="code-hint">A short, unique reference. Your office's usual numbering works fine.</span>
+                        <span class="rp1-field__msg" id="code-msg" data-msg></span>
+                    </div>
+                    <div class="rp1-field" data-field="title">
+                        <label for="title">Title of Record <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <input id="title" name="title" data-capitalize="title" type="text" maxlength="500" aria-required="true" aria-describedby="title-msg" placeholder="e.g. Business Registration Logs">
+                        <span class="rp1-field__msg" id="title-msg" data-msg></span>
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="rp1-fieldset">
+                <legend>Where It's Kept</legend>
+                <div class="rp1-field-row">
+                    <div class="rp1-field" data-field="medium">
+                        <label for="medium">Medium <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <select id="medium" name="medium" aria-required="true" aria-describedby="medium-msg" data-other-input="medium-other">
+                            <option value="" disabled selected>Select Medium</option>
+                            <option value="Hard Copy">Hard Copy</option>
+                            <option value="Electronic">Electronic</option>
+                            <option value="Hard Copy/Electronic">Hard Copy/Electronic</option>
+                            <option value="__other__">Other / Specify</option>
+                        </select>
+                        <input id="medium-other" name="mediumOther" data-capitalize="title" type="text" maxlength="50" placeholder="Type the Medium" aria-label="Specify medium" hidden>
+                        <span class="rp1-field__msg" id="medium-msg" data-msg></span>
+                    </div>
+                    <div class="rp1-field" data-field="location">
+                        <label for="location">Physical File Location <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <input id="location" name="location" data-capitalize="title" type="text" maxlength="255" aria-required="true" aria-describedby="location-hint location-msg" placeholder="e.g. Archive Room A, Cabinet 3, Drawer 2">
+                        <span class="rp1-hint" id="location-hint">Where a staff member would go to find it today.</span>
+                        <span class="rp1-field__msg" id="location-msg" data-msg></span>
+                    </div>
+                </div>
+                <div class="rp1-field" data-field="filing">
+                    <div class="rp1-label-row">
+                        <label for="filing">Filing System <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <button type="button" class="help-hint" aria-label="What does Filing System mean?" aria-expanded="false"
+                                data-help-text="How this record is physically or digitally organized for retrieval: by name/number, by date, by the transaction or activity it belongs to, by batch, by the office that owns it, or by location.">?</button>
+                    </div>
+                    <select id="filing" name="filing" aria-required="true" aria-describedby="filing-msg" data-other-input="filing-other">
+                        <option value="" disabled selected>Select Filing System</option>
+                        <option value="Alphabetical/Numerical">Alphabetical/Numerical</option>
+                        <option value="Chronological">Chronological</option>
+                        <option value="Per Transaction">Per Transaction</option>
+                        <option value="Per Activity/Project">Per Activity/Project</option>
+                        <option value="Per Batch">Per Batch</option>
+                        <option value="Per Bureau/Office/FG">Per Bureau/Office/FG</option>
+                        <option value="Per Location">Per Location</option>
+                        <option value="__other__">Other / Specify</option>
+                    </select>
+                    <input id="filing-other" name="filingOther" data-capitalize="title" type="text" maxlength="50" placeholder="Type the Filing System" aria-label="Specify filing system" hidden>
+                    <span class="rp1-field__msg" id="filing-msg" data-msg></span>
+                </div>
+            </fieldset>
+
+            <fieldset class="rp1-fieldset">
+                <legend>Period Covered</legend>
+                <p class="rp1-fieldset__sub">The dates this record covers, not the date you are logging it.</p>
+                <div class="rp1-field-row">
+                    <div class="rp1-field" data-field="periodFrom">
+                        <label for="period-from">From <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <input id="period-from" name="periodFrom" type="date" aria-required="true" aria-describedby="period-from-msg">
+                        <span class="rp1-field__msg" id="period-from-msg" data-msg></span>
+                    </div>
+                    <div class="rp1-field" data-field="periodTo">
+                        <label for="period-to">To <span class="rp1-req" aria-hidden="true">*</span></label>
+                        <input id="period-to" name="periodTo" type="date" aria-required="true" aria-describedby="period-to-msg">
+                        <span class="rp1-field__msg" id="period-to-msg" data-msg></span>
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="rp1-fieldset">
+                <legend>Access and Retention</legend>
+                <div class="rp1-field-row">
+                    <div class="rp1-field" data-field="access">
+                        <div class="rp1-label-row">
+                            <label for="access">Access Control <span class="rp1-req" aria-hidden="true">*</span></label>
+                            <button type="button" class="help-hint" aria-label="What does Access Control mean?" aria-expanded="false"
+                                    data-help-text="Who is allowed to see or request this record: Confidential (restricted), Public Record (anyone may request it), Exclusive (named staff only), or DTI Only (internal use).">?</button>
+                        </div>
+                        <select id="access" name="access" aria-required="true" aria-describedby="access-msg" data-other-input="access-other">
+                            <option value="" disabled selected>Select Access Control</option>
+                            <option value="Confidential">Confidential</option>
+                            <option value="Public Record">Public Record</option>
+                            <option value="Exclusive">Exclusive</option>
+                            <option value="DTI Only">DTI Only</option>
+                            <option value="__other__">Other / Specify</option>
+                        </select>
+                        <input id="access-other" name="accessOther" data-capitalize="title" type="text" maxlength="50" placeholder="e.g. Public upon request" aria-label="Specify access control" hidden>
+                        <span class="rp1-field__msg" id="access-msg" data-msg></span>
+                    </div>
+                    <div class="rp1-field" data-field="retention">
+                        <div class="rp1-label-row">
+                            <label for="retention">Retention Due Date <span class="rp1-req" aria-hidden="true">*</span></label>
+                            <button type="button" class="help-hint" aria-label="What does Retention Due Date mean?" aria-expanded="false"
+                                    data-help-text="The date this record is due for disposal review. The office will be reminded as that date approaches.">?</button>
+                        </div>
+                        <input id="retention" name="retention" type="date" aria-required="true" aria-describedby="retention-hint retention-msg">
+                        <span class="rp1-hint" id="retention-hint">When it becomes due for disposal review.</span>
+                        <span class="rp1-field__msg" id="retention-msg" data-msg></span>
+                    </div>
+                </div>
+            </fieldset>
+        </div>
+        <div class="rp1-dialog__foot">
+            <button class="btn btn-outline" type="button" id="entry-form-cancel-btn">Cancel</button>
+            <button class="btn btn-primary" type="submit" id="entry-form-submit-btn">
+                <span class="material-symbols-outlined" aria-hidden="true">save</span> Save Record
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="rp1-dialog" id="authorize-dialog" aria-labelledby="authorize-title">
+    <div class="rp1-dialog__head">
+        <div>
+            <h2 id="authorize-title">Mark Authorized for Disposal</h2>
+            <p>Record <strong id="authorize-code"></strong>. Enter the authority to dispose given by the National Archives of the Philippines (NAP). This is separate from the Provincial Director's approval.</p>
+        </div>
+    </div>
+    <form id="authorize-form" class="rp1-dialog__form" novalidate>
+        <div class="rp1-dialog__body">
+            <div class="rp1-field">
+                <label for="authorize-reference">NAP disposal authority reference <span class="rp1-req" aria-hidden="true">*</span></label>
+                <input id="authorize-reference" type="text" maxlength="200" aria-required="true" aria-describedby="authorize-error" placeholder="e.g. NAP-AD-2026-0142">
+                <span class="rp1-field__msg rp1-field__msg--show" id="authorize-error" role="alert" hidden>Enter the authority reference to continue, or cancel.</span>
+            </div>
+            <div class="rp1-field">
+                <label for="authorize-notes">Notes (optional)</label>
+                <textarea id="authorize-notes" rows="3" maxlength="1000" placeholder="What was authorized, and any conditions"></textarea>
+            </div>
+        </div>
+        <div class="rp1-dialog__foot">
+            <button class="btn btn-outline" type="button" id="authorize-cancel">Cancel</button>
+            <button class="btn btn-primary" type="submit">Confirm Authorization</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Questions and error messages -->
+<dialog class="notice-dialog" id="notice-dialog" aria-labelledby="notice-title" aria-describedby="notice-message">
+    <span class="notice-icon material-symbols-outlined" id="notice-icon" aria-hidden="true"></span>
+    <h2 class="notice-title" id="notice-title"></h2>
+    <p class="notice-file" id="notice-file" hidden></p>
+    <p class="notice-message" id="notice-message"></p>
+    <ul class="notice-steps" id="notice-steps" hidden></ul>
+    <p class="notice-note" id="notice-note" hidden></p>
+    <div class="notice-actions">
+        <button class="btn btn-outline" type="button" id="notice-cancel">Cancel</button>
+        <button class="btn btn-primary" type="button" id="notice-ok">OK</button>
+    </div>
+</dialog>

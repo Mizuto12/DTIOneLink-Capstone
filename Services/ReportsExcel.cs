@@ -15,7 +15,11 @@ namespace DTIOneLink.Services
 
         public sealed record Row(
             string Id, string Category, string Title, string Owner,
-            string Details, string? Flag, DateTime LastActivityUtc);
+            string Details, string? Flag, DateTime LastActivityUtc,
+            // Only ever populated for a Task History row tied to one
+            // specific submission — see ReportsController.ReportItem's own
+            // comment for why this can't be derived for a task-level row.
+            string? Result = null);
 
         public sealed record Sheet(
             DateTime GeneratedAtUtc, string GeneratedBy, string Scope,
@@ -24,16 +28,17 @@ namespace DTIOneLink.Services
 
         private static readonly string[] Headers =
         {
-            "No.", "Category", "ID", "Title", "Owner", "Status / Details", "Flag", "Last Activity"
+            "No.", "Category", "ID", "Title", "Owner", "Status / Details", "Flag", "Last Activity", "Result"
         };
 
-        private static readonly double[] Widths = { 5, 15, 12, 42, 20, 34, 14, 20 };
+        private static readonly double[] Widths = { 5, 15, 12, 42, 20, 34, 14, 20, 34 };
         private static readonly XLAlignmentHorizontalValues[] Align =
         {
             XLAlignmentHorizontalValues.Center, XLAlignmentHorizontalValues.Left,
             XLAlignmentHorizontalValues.Left, XLAlignmentHorizontalValues.Left,
             XLAlignmentHorizontalValues.Left, XLAlignmentHorizontalValues.Left,
-            XLAlignmentHorizontalValues.Center, XLAlignmentHorizontalValues.Center
+            XLAlignmentHorizontalValues.Center, XLAlignmentHorizontalValues.Center,
+            XLAlignmentHorizontalValues.Left
         };
 
         // Fixed category order, same as reports.js's GROUPS — not just
@@ -190,6 +195,11 @@ namespace DTIOneLink.Services
                 var localCell = ws.Cell(r, 8);
                 localCell.Value = TimeZoneHelper.ToPhilippineTime(row.LastActivityUtc);
                 localCell.Style.DateFormat.Format = "dd-mmm-yyyy h:mm AM/PM";
+                // Free text an employee typed, same formula-injection guard
+                // as Title/Owner/Details above. Blank for every row that
+                // isn't tied to one specific submission (Active/Completed
+                // Tasks, Records) — SafeText(null) already renders as "".
+                ws.Cell(r, 9).SetValue(SafeText(row.Result));
 
                 for (var c = 0; c < Align.Length; c++)
                 {

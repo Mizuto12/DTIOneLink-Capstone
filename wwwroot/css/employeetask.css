@@ -40,7 +40,7 @@ body{
     --color-surface-container-high: #dce9ff;
     --color-secondary-container: #e0e3e6;
     --color-on-secondary: #ffffff;
-    --color-outline: #757682;
+    --color-outline: #5f6068;
     --color-outline-variant: #c5c5d2;
     --color-secondary: #5c5f61;
     --color-on-tertiary-container: #0fbe65;
@@ -48,16 +48,18 @@ body{
     --color-on-surface-variant: #444651;
     --color-on-background: #0b1c30;
     --color-on-error-container: #93000a;
-    --color-primary: #001e65;
+    --color-primary: #1E4387;
     --color-surface-variant: #d3e4fe;
     --color-on-primary: #ffffff;
     --color-surface-container-highest: #d3e4fe;
     --color-surface-container-lowest: #ffffff;
-    --color-primary-container: #1d357e;
+    --color-primary-container: #2F5597;
     --color-on-surface: #0b1c30;
 
     --radius-xl: 0.75rem;
-    --radius-full: 9999px;
+    /* --radius-full comes from tokens.css's :root now (loaded first via
+       adminlayout.css) — redeclaring the same name here would be a
+       self-reference, not a fallback (see tokens.css's 2026-11-05 note). */
 
     /* Contain the whole fragment inside whatever width the layout's
        content area gives it — this is what stops the columns from
@@ -93,11 +95,11 @@ body{
    need a decision don't just become two more rows to scan for.
    -------------------------------------------------------------------- */
 .task-management .action-strip {
-    background: linear-gradient(135deg, #001e65 0%, #122a72 55%, #1d357e 100%);
+    background: linear-gradient(135deg, #1E4387 0%, #26417f 55%, #2F5597 100%);
     border-radius: 20px;
     padding: 22px 26px;
     margin-bottom: 20px;
-    box-shadow: 0 10px 30px rgba(0, 30, 101, 0.22);
+    box-shadow: 0 10px 30px rgba(30, 67, 135, 0.22);
 }
 
 .task-management .action-strip__head {
@@ -187,7 +189,7 @@ body{
 .task-management .due-panel {
     background-color: var(--color-surface-container-lowest);
     border-radius: 18px;
-    box-shadow: 0 1px 3px rgba(0, 30, 101, 0.06), 0 4px 12px rgba(0, 30, 101, 0.04);
+    box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
     padding: 22px 24px;
     margin-bottom: 20px;
 }
@@ -196,8 +198,289 @@ body{
     border: 1.5px solid #f3c6c6;
 }
 
+/* P15.3: this panel-level opacity, blended with the already-muted
+   var(--color-outline) text each completed row sets on its own title/meta,
+   measured ~4.41:1 (axe-core color-contrast) against the panel background —
+   just under WCAG AA's 4.5:1. The row-level muted color + strikethrough
+   already signals "completed" on its own, so the panel doesn't need to
+   fade as a whole too; dropping the double-dim restores full contrast. */
 .task-management .due-panel--completed {
-    opacity: 0.85;
+    opacity: 1;
+}
+
+/* P13.2: search box matching the approved prototype's employee-tasks.html
+   (an input with a leading search icon) — this page had no search/filter
+   control at all before, despite the prototype having one above its task
+   list. Reuses the same surface/border/radius tokens the due-panel cards
+   already use, so it reads as one cohesive page rather than a bolted-on
+   control. */
+.task-management .tm-search {
+    position: relative;
+    max-width: 360px;
+    margin-bottom: 16px;
+}
+
+.task-management .tm-search .material-symbols-outlined {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--color-outline);
+    font-size: 18px;
+    pointer-events: none;
+}
+
+.task-management .tm-search__input {
+    width: 100%;
+    padding: 10px 14px 10px 38px;
+    border: 1px solid var(--color-outline-variant, #e2e6f0);
+    border-radius: 10px;
+    background: var(--color-surface, #fff);
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--color-on-surface, #1a2440);
+}
+
+.task-management .tm-search__input:focus {
+    outline: none;
+    border-color: var(--primary);
+}
+
+.task-management .due-row.is-search-hidden {
+    display: none;
+}
+
+/* Impeccable-critique fix (P1): rows/cards excluded by a dashboard KPI
+   tile's ?status= filter (employeetask.js's initStatusFilterFromQuery) —
+   same display:none approach as .is-search-hidden above, just a separate
+   class so the two filters compose correctly (a row only shows once it
+   passes both). */
+.task-management .due-row.is-status-hidden {
+    display: none;
+}
+
+/* The "Showing: <status> — Clear filter" banner shown only when the page
+   was reached with a ?status= query string. Same shape/tone as .tm-alert
+   above, in the page's primary blue rather than success/error green/red
+   since this isn't a success or error message. */
+.task-management .tm-filter-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    border-radius: 12px;
+    background-color: var(--color-surface-variant, #d3e4fe);
+    color: var(--color-primary, #1E4387);
+    font-size: 14px;
+    font-weight: 600;
+}
+.task-management .tm-filter-banner__clear {
+    flex-shrink: 0;
+    color: var(--color-primary, #1E4387);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.task-management .tm-filter-banner__clear:hover { text-decoration-thickness: 2px; }
+
+/* --------------------------------------------------------------------
+   P13.2.1: List/Board view switch, matching the approved prototype's
+   employee-tasks.html (List/Board toggle above the task list). Sits next
+   to the search box so both controls read as one toolbar.
+   -------------------------------------------------------------------- */
+.task-management .tm-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.task-management .tm-toolbar .tm-search {
+    margin-bottom: 0;
+    flex: 1 1 260px;
+}
+
+.task-management .tm-view-switch {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 4px;
+    background-color: var(--color-surface-container-low);
+    border-radius: var(--radius-full);
+    gap: 2px;
+}
+.task-management .tm-view-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-radius: var(--radius-full);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-on-surface-variant);
+    white-space: nowrap;
+}
+.task-management .tm-view-btn:hover { color: var(--color-primary); }
+.task-management .tm-view-btn.is-active {
+    background-color: var(--color-primary);
+    color: #ffffff;
+}
+
+#tmListView.is-hidden,
+#tmBoardView.is-hidden {
+    display: none;
+}
+
+/* --------------------------------------------------------------------
+   P13.2.1: Kanban board — same five status columns as the List view
+   above, same tone language as the priority/status pills already on
+   this page. Cards are plain navigation links (no drag-and-drop), same
+   as the prototype's own Kanban cards.
+   -------------------------------------------------------------------- */
+.task-management .kanban-board {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 16px;
+    padding-bottom: 4px;
+}
+
+.task-management .kanban-column {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background-color: var(--color-surface-container-low);
+    border-radius: 14px;
+}
+
+.task-management .kanban-column__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 10px 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background-color: #eef1f5;
+    color: #475569;
+}
+.task-management .kanban-column--todo .kanban-column__head { background-color: #eef1f5; color: #475569; }
+.task-management .kanban-column--in-progress .kanban-column__head { background-color: #dbe7ff; color: #1d4ed8; }
+.task-management .kanban-column--for-review .kanban-column__head { background-color: #ece3ff; color: #6d28d9; }
+.task-management .kanban-column--returned .kanban-column__head { background-color: #ffefd2; color: #8a5000; }
+.task-management .kanban-column--completed .kanban-column__head { background-color: #dcf5e4; color: #166534; }
+
+.task-management .kanban-column__head .material-symbols-outlined { font-size: 18px; }
+.task-management .kanban-column__head h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+}
+.task-management .kanban-column__count {
+    min-width: 22px;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background-color: rgba(255, 255, 255, 0.75);
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.task-management .kanban-column__cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 0 10px 12px;
+}
+
+.task-management .kanban-column__empty {
+    margin: 0;
+    padding: 18px 8px;
+    border: 1px dashed var(--color-outline-variant);
+    border-radius: 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--color-outline);
+}
+
+.task-management .kanban-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    background-color: var(--color-surface-container-lowest);
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 12px;
+    cursor: pointer;
+}
+.task-management .kanban-card:hover { border-color: var(--color-primary); }
+.task-management .kanban-card:focus-visible {
+    outline: 2px solid var(--color-primary-container);
+    outline-offset: -2px;
+}
+.task-management .kanban-card.is-search-hidden { display: none; }
+.task-management .kanban-card.is-status-hidden { display: none; }
+
+.task-management .kanban-card__top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.task-management .kanban-card__top:empty { display: none; }
+
+.task-management .kanban-card__title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--color-on-surface);
+}
+
+.task-management .kanban-card__meta {
+    font-size: 11.5px;
+    color: var(--color-on-surface-variant);
+}
+
+.task-management .kanban-column--completed .kanban-card .kanban-card__title {
+    text-decoration: line-through;
+    color: var(--color-outline);
+}
+
+/* Matches the prototype's own .p-kanban breakpoints (tokens.css): the
+   5-column grid collapses to 2 columns at <=1024px and stacks to 1 at
+   <=480px, instead of staying 5-wide and either overflowing or squeezing
+   each column unreadably thin. */
+@media (max-width: 1024px) {
+    .task-management .kanban-board {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 480px) {
+    .task-management .kanban-board {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 599px) {
+    .task-management .tm-toolbar { flex-direction: column; align-items: stretch; }
+    /* P20: `.tm-toolbar .tm-search`'s own `flex: 1 1 260px` (set for the
+       desktop ROW layout, where 260px is a minimum WIDTH) was never reset
+       once `.tm-toolbar` switches to `flex-direction: column` above — on
+       the column main axis the same shorthand reads 260px as a minimum
+       HEIGHT instead, stretching `.tm-search` to a tall empty box with the
+       40px-tall input pinned to its top and the search icon's `top: 50%`
+       left floating in the middle of all that empty space below it
+       (confirmed live via getBoundingClientRect: .tm-search measured
+       260px tall vs. its own 40px input at this width, icon at y=205
+       inside it). `flex: 0 0 auto` makes `.tm-search`'s height follow its
+       real content (the input) again; `max-width: none` immediately above
+       already handles the full-width part. */
+    .task-management .tm-toolbar .tm-search { max-width: none; flex: 0 0 auto; }
+    .task-management .tm-view-switch { align-self: flex-start; }
 }
 
 .task-management .due-panel--returned {
@@ -210,7 +493,7 @@ body{
     gap: 10px;
     margin-bottom: 14px;
 }
-.task-management .due-panel__head h3 {
+.task-management .due-panel__head h2 {
     font-size: 15px;
     font-weight: 700;
     margin: 0;
@@ -219,14 +502,14 @@ body{
     color: var(--color-on-surface-variant);
     font-size: 20px;
 }
-.task-management .due-panel--overdue .due-panel__head h3,
+.task-management .due-panel--overdue .due-panel__head h2,
 .task-management .due-panel--overdue .due-panel__head .material-symbols-outlined {
     color: #ba1a1a;
 }
 .task-management .due-panel--completed .due-panel__head .material-symbols-outlined {
     color: #16a34a;
 }
-.task-management .due-panel--returned .due-panel__head h3,
+.task-management .due-panel--returned .due-panel__head h2,
 .task-management .due-panel--returned .due-panel__head .material-symbols-outlined {
     color: #8a5000;
 }
@@ -325,13 +608,26 @@ body{
 }
 
 .task-management .priority-badge.high {
-    background-color: var(--color-warning-container);
-    color: var(--color-on-warning-container);
+    /* Was --color-warning-container (orange) until 2026-11-05 — orange
+       reads as "medium"/caution everywhere else in the app; every other
+       page renders "High priority" in a shade of red. See tokens.css's
+       --priority-high-bg/-fg for the shared value this now matches. */
+    background-color: var(--priority-high-bg);
+    color: var(--priority-high-fg);
 }
 
 .task-management .priority-badge.medium {
-    background-color: var(--color-surface-container-highest);
-    color: var(--color-primary);
+    /* P20: was the page's own local --color-surface-container-highest/
+       --color-primary (blue) — every other Medium-priority badge in the app
+       (the shared Kanban card component in task-card.css, Task Details,
+       Task Create/Edit, Task Index) uses the shared amber
+       tokens.css's --priority-medium-bg/-fg, matching the prototype's own
+       amber-toned "Medium" pill (employee-tasks.html's .p-pill.medium).
+       This page's own Medium badge was the one place still left on the
+       blue scheme after the sibling High-priority fix above (2026-11-05)
+       — same class of fix, applied here for the same reason. */
+    background-color: var(--priority-medium-bg);
+    color: var(--priority-medium-fg);
 }
 
 .task-management .priority-badge.low {

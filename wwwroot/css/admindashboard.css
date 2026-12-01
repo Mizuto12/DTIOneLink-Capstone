@@ -14,8 +14,8 @@
    tokens.css. Anything below with no shared equivalent (fixed/tertiary/
    yellow/radii) stays a literal — there's nothing to deduplicate against. */
 :root {
-  --dash-primary: var(--primary, #001e65);
-  --dash-primary-container: var(--primary-container, #1d357e);
+  --dash-primary: var(--primary, #1E4387);
+  --dash-primary-container: var(--primary-container, #2F5597);
   --dash-primary-fixed: #dce1ff;
   --dash-primary-fixed-dim: var(--primary-fixed-dim, #b6c4ff);
   --dash-on-primary: var(--on-primary, #ffffff);
@@ -55,30 +55,87 @@
   --dash-on-error-container: #93000a;
 }
 
+/* P12: single-column page flow, matching the approved prototype's actual
+   dashboard structure (Division Overview -> Task Ledger -> Needs Your
+   Attention -> Completion Trend -> Records Overview, all stacked .p-section
+   blocks with no side-by-side split). Was `display:flex` with each column
+   independently height:100%/overflow-y:auto — a split-pane pattern the
+   prototype's own markup never has; .main-content already provides the
+   real page scroll (min-height:100vh), so these sections no longer need
+   their own internal scroll regions. */
 .dashboard {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 24px;
-  height: 100%;
 }
 
 .dashboard__center {
-  flex: 1 1 0%;
   min-width: 0;
-  overflow-y: auto;
-  height: 100%;
   padding: 24px;
 }
 
 .dashboard__rightbar {
-  width: 340px;
-  flex-shrink: 0;
-  height: 100%;
-  overflow-y: auto;
-  padding: 24px 24px 24px 0;
+  width: 100%;
+  padding: 0 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+/* ---- Upper area: Division Overview (left/primary) + Task Calendar
+   (right/compact) -----------------------------------------------------
+   Same two-column pairing Employee's dashboard restructure settled on
+   (P16.10 Addendum 4) — neither prototype page has a calendar at all, so
+   this pairing is a deliberate, explicit, user-specified production
+   layout decision, not a prototype-literal port. `stretch` (not `start`)
+   so the shorter column's card fills to match its taller sibling instead
+   of leaving dead page space beside it — the exact dead-space mistake
+   Employee's own Addendum 3/4 had to correct after a live measurement
+   caught it, applied here from the start instead of repeating it. */
+.dashboard__upper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: 24px;
+  align-items: stretch;
+  padding: 24px 24px 0;
+}
+.dashboard__overview-col { min-width: 0; display: flex; }
+.dashboard__overview-col .division-overview {
+  flex: 1;
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  /* Division Overview's own content (header + one row of KPI tiles) is
+     naturally shorter than the calendar's (month grid + day panel), so
+     once `stretch` gives this card extra height, center its content in
+     the middle of that height instead of leaving it pinned to the top
+     with blank card interior below — same fix Employee's Addendum 5
+     applied to its own Overview/Calendar pairing for the identical
+     reason. */
+  justify-content: center;
+}
+.dashboard__cal-col { min-width: 0; }
+
+/* ---- Panels row: Records Overview + Completion Trend, side by side,
+   full width, below Task Ledger/Needs Your Attention ------------------
+   The calendar used to be a third item stacked in this rail; it now
+   lives in .dashboard__upper beside Division Overview instead (see
+   above), so this row holds only the two remaining reference panels. */
+.dashboard__panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  padding: 0 24px 24px;
+}
+.dashboard__panels .records-overview { margin-bottom: 0; }
+
+@media (max-width: 1024px) {
+  .dashboard__upper { grid-template-columns: 1fr; padding: 16px 0 0; }
+  .dashboard__panels { padding: 0 0 16px; }
+}
+@media (max-width: 767px) {
+  .dashboard__upper { padding: 8px 0 0; }
+  .dashboard__panels { grid-template-columns: 1fr; padding: 0 0 8px; }
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -101,7 +158,7 @@
   margin-bottom: 24px;
   background: var(--dash-surface-container-lowest);
   border-radius: 16px;
-  box-shadow: 0 1px 3px rgba(0, 30, 101, 0.06), 0 4px 12px rgba(0, 30, 101, 0.04);
+  box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
   padding: 20px;
 }
 
@@ -169,6 +226,26 @@
   border-radius: 14px;
 }
 
+/* P17 Phase 2: the Division Overview's Overdue tile, ported from the
+   prototype's own "P3.1 confirmed defect" fix as a link to the matching
+   Tasks/Index ?status=overdue filter. Reuses .workflow-tile's existing
+   hover lift + focus-visible outline so a clickable dashboard tile looks
+   and behaves the same way everywhere in the app, rather than inventing a
+   second "clickable card" treatment. */
+.ro-card--link {
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.ro-card--link:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.07);
+}
+.ro-card--link:focus-visible {
+  outline: 3px solid rgba(30, 67, 135, 0.35);
+  outline-offset: 2px;
+}
+
 .ro-card__icon {
   display: grid;
   place-items: center;
@@ -204,11 +281,256 @@
 .ro-tone-overdue  { --ro-tone: #dc2626;              --ro-tone-soft: #fee4e2; }
 .ro-tone-saved    { --ro-tone: #16a34a;              --ro-tone-soft: #e3f8ea; }
 
+/* ---- Upcoming Deadlines (dashboard side-rail widget) -------------------
+   P16.9: compact "upcoming deadlines" list — Section 5.5 option 1 of the
+   original P16 Calendar brief. Lives inside a .records-overview wrapper
+   (shared header already styled above); only this list/row/badge/empty
+   state is new. Shared as-is with SuperAdmin's rail — admindashboard.css is
+   already loaded there (see Views/SuperAdmin.cshtml's Styles section). */
+.deadline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deadline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--dash-surface-container-low);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+}
+.deadline-row:hover,
+.deadline-row:focus-visible {
+  background: var(--dash-surface-container);
+}
+.deadline-row:focus-visible {
+  outline: 2px solid var(--dash-primary);
+  outline-offset: 2px;
+}
+
+.deadline-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.deadline-row__name {
+  font-family: var(--dash-font-display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dash-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.deadline-row__due {
+  font-size: 11.5px;
+  color: var(--dash-secondary);
+}
+.deadline-row__due.is-overdue {
+  color: var(--status-overdue-fg, #b42318);
+  font-weight: 600;
+}
+
+.deadline-row__badge {
+  flex-shrink: 0;
+  font-family: var(--dash-font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 9px;
+  border-radius: var(--dash-radius-full);
+  background: var(--dash-surface-container);
+  color: var(--dash-primary);
+  white-space: nowrap;
+}
+.deadline-row__badge.is-overdue {
+  background: var(--status-overdue-bg, #fee4e2);
+  color: var(--status-overdue-fg, #b42318);
+}
+
+.deadline-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  border: 1px dashed var(--dash-outline-variant);
+  border-radius: 12px;
+  font-family: var(--dash-font-ui);
+  font-size: 13px;
+  color: var(--dash-secondary);
+}
+.deadline-empty .material-symbols-outlined {
+  font-size: 18px;
+  color: var(--dash-primary);
+}
+
+@media (max-width: 480px) {
+  .deadline-row__name { max-width: 140px; }
+}
+
+/* ---- Task calendar (dashboard widget) ---------------------------------
+   P17: upgrades the "Upcoming Deadlines" list above into a real
+   interactive month-grid calendar — same component as Employee's
+   dashboard (wwwroot/js/task-calendar.js driving the shared
+   .ed-cal/.ed-day/.ed-day-panel styles already loaded here via
+   employee-dashboard.css, see this page's Styles section). This "roomier"
+   side-by-side variant (.ed-cal--large / .ed-day-panel--large) was used by
+   SuperAdmin's full-page-width calendar card before P19. Admin's own
+   dashboard calendar stopped using it first (P18) — it moved into the
+   narrower .dashboard__cal-col beside Division Overview (same ~380px
+   column width Employee's calendar already uses) and was restyled to
+   match Employee's two-row header there instead. SuperAdmin's calendar
+   made the same move at P19 (into its own .sa-cal-col, beside the Summary
+   cards), so nothing in the codebase references this rule's side-by-side
+   grid or its --large modifiers any more. Left in place rather than
+   deleted, same no-regression-risk reasoning already used for
+   .dashboard__rightbar below — a future dashboard pass could still want
+   this exact "full-width calendar card" shape again. */
+.task-calendar-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .task-calendar-layout { grid-template-columns: 1fr; }
+  .task-calendar-layout .ed-day-panel--large { padding-left: 0; border-left: 0; }
+}
+
+/* ---- Division Overview ----------------------------------------------
+   At-a-glance counts for the same task list the Ledger below renders,
+   matching the approved variation-p1 prototype's dashboard stat row.
+   Reuses .ro-card (icon + value + label) rather than inventing a second
+   stat-tile component. */
+.division-overview {
+  margin-bottom: 24px;
+  background: var(--dash-surface-container-lowest);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
+  padding: 20px;
+}
+.division-overview__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.division-overview__title {
+  margin: 0;
+  font-family: var(--dash-font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--dash-on-surface);
+}
+.division-overview__sub { font-size: 13px; color: var(--dash-secondary); }
+.division-overview__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+}
+
+/* ---- Needs Your Attention ---------------------------------------------
+   Overdue / for-review / returned tasks pulled from the same filtered list
+   the Ledger above uses, matching the prototype's dashboard table. */
+.attention-panel {
+  margin-bottom: 24px;
+  background: var(--dash-surface-container-lowest);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(30, 67, 135, 0.06), 0 4px 12px rgba(30, 67, 135, 0.04);
+  padding: 20px;
+}
+.attention-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.attention-panel__title-group { display: flex; align-items: center; gap: 12px; }
+.attention-panel__title-group > .material-symbols-outlined {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--dash-radius-full);
+  background: #fee4e2;
+  color: #dc2626;
+  font-size: 22px;
+}
+.attention-panel__title {
+  margin: 0;
+  font-family: var(--dash-font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--dash-on-surface);
+}
+.attention-table-wrap { overflow-x: auto; }
+.attention-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.attention-table thead tr { background: var(--dash-primary); }
+.attention-table th {
+  color: #fff;
+  text-align: left;
+  font-weight: 600;
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+.attention-table th:first-child { border-top-left-radius: 10px; }
+.attention-table th:last-child { border-top-right-radius: 10px; }
+.attention-row { cursor: pointer; border-bottom: 1px solid var(--dash-outline-variant); }
+.attention-row:last-child { border-bottom: none; }
+.attention-row:hover, .attention-row:focus-visible { background: var(--dash-surface-container); }
+.attention-row td { padding: 10px 14px; color: var(--dash-on-surface); vertical-align: middle; }
+.attention-row__task { font-weight: 600; }
+.attention-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--dash-radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+.attention-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+/* #dc2626 on #fee4e2 only measured 4.0:1 (axe-core color-contrast) —
+   drifted from the --status-overdue-fg token (tokens.css) already fixed
+   to #b42318 (5.45:1) for this exact pair. Matched here, scoped to this
+   tile only. */
+.attention-status.tone-overdue { --tone: #b42318; --tone-soft: #fee4e2; }
+
 /* All-clear tile (records-overview.js): a short reassurance line reads
    better at the same weight as a label than blown up to the 22px a real
    count gets. */
 .ro-card--allclear { grid-column: span 2; }
 .ro-card__value--text { font-size: 15px; }
+/* At this smaller size "All clear" is normal text (4.5:1 required), not the
+   large/bold numeric value --ro-tone is tuned for — #16a34a here measured
+   2.99:1 on this card's background, an axe-core color-contrast violation.
+   Reuses the same darker green already used for this exact "good state"
+   text pattern in superadmin.css's .sa-empty-state--good. */
+.ro-tone-saved .ro-card__value--text { color: #14532d; }
 
 .records-overview__cards .ro-card--skeleton .ro-card__icon { background: none; }
 .records-overview__cards .ro-skel-value { width: 36px; height: 18px; margin-bottom: 6px; }
@@ -267,7 +589,7 @@
   padding: 16px;
   border-radius: var(--dash-radius-xl);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
-  border: 2px solid rgba(0, 30, 101, 0.2);
+  border: 2px solid rgba(30, 67, 135, 0.2);
 }
 
 .banner__qr-box {
@@ -393,7 +715,7 @@
 
 .ledger-table thead th {
   text-align: left;
-  color: rgba(0, 30, 101, 0.6);
+  color: rgba(30, 67, 135, 0.6);
   font-family: var(--dash-font-ui);
   font-size: 10px;
   font-weight: 700;
@@ -584,11 +906,29 @@
 
 /* ---- Status colors (Gantt bars, legend, Kanban columns) ----------------
    Each .tone-* sets --tone (strong) and --tone-soft (light tint). */
-.tone-todo      { --tone: #64748b; --tone-soft: #e8edf3; }
+/* P10.1.5A: --tone-todo darkened slightly (#64748b -> #5a687d) — passed
+   against a pure-white backdrop (4.76:1) but measured only 4.31:1 where
+   this value is consumed as TEXT (not header background) against the
+   app's #eff4ff --surface-container-low card background (e.g. the
+   "show N more" control inside a todo-toned column). Darkening as a
+   background only increases contrast further, so this has no effect on
+   the header-bar/white-text pairing. */
+.tone-todo      { --tone: #5a687d; --tone-soft: #e8edf3; }
 .tone-progress  { --tone: #2563eb; --tone-soft: #dbe7ff; }
 .tone-review    { --tone: #7c3aed; --tone-soft: #ece3ff; }
-.tone-returned  { --tone: #d97706; --tone-soft: #ffefd2; }
-.tone-completed { --tone: #16a34a; --tone-soft: #dcf5e4; }
+/* P10.1.5A: --tone-returned and --tone-completed darkened from #d97706
+   (~3.19:1) and #16a34a (~3.30:1) — both failed WCAG AA 4.5:1 for the
+   white Kanban-header/Gantt-bar-label text and tone-on-white count-badge
+   text that consume this value everywhere. Reuses existing, already-
+   vetted project colors rather than inventing new ones: #b45309 is the
+   same amber already used for the "risk" status in employee-dashboard.css
+   (measures ~5.0:1); #15803d is the next Tailwind green step down from
+   the original, same hue family (~5.0:1). --tone-soft tints are
+   untouched: they only ever pair with --tone as a very light hover
+   background under --tone text, so darkening --tone only increases
+   that contrast further. */
+.tone-returned  { --tone: #b45309; --tone-soft: #ffefd2; }
+.tone-completed { --tone: #15803d; --tone-soft: #dcf5e4; }
 
 /* ---- Gantt view -------------------------------------------------------- */
 .gantt-legend {
@@ -608,8 +948,7 @@
   background: var(--tone);
 }
 .gantt-legend__swatch--overdue {
-  background: #fff;
-  box-shadow: inset 0 0 0 2px #dc2626;
+  background: #dc2626;
 }
 .gantt-legend__today {
   width: 2px;
@@ -617,19 +956,31 @@
   background: #dc2626;
 }
 
-/* Task column + timeline; header, rows and the grid share these widths. */
+/* Task column + timeline; header, rows and the grid share these widths.
+   Bordered/rounded container (matching the prototype's .p-gantt card
+   treatment) — purely additive, does not change any positioning math. */
 .gantt {
   --gantt-task-col: 280px;
   --gantt-gap: 16px;
   min-width: 820px;
+  border: 1px solid var(--dash-outline-variant);
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 .gantt-header {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-top: 10px;
   padding-bottom: 10px;
+  background: var(--dash-surface-container-low);
   border-bottom: 1px solid var(--dash-surface-container);
+  /* No horizontal padding here: .gantt-grid/.gantt-today are positioned
+     absolutely against .gantt-body using the existing left/right math,
+     so insetting the header alone would drift the date columns away
+     from their timeline bars. Background-only change, zero positioning
+     risk. */
 }
 
 .gantt-header__row {
@@ -670,7 +1021,13 @@
   text-overflow: ellipsis;
 }
 
-.gantt-header__row--weeks { padding-bottom: 2px; }
+/* Hidden at all sizes, not just the ≤1024px breakpoint below: a second
+   text row of week ranges (1-7, 8-14, ...) next to the month row reads as
+   noisy clutter on desktop too, and doesn't affect bar math — bar
+   left/width are computed from continuous day-based percentages, not
+   snapped to these week cells. The subtle vertical week bands in
+   .gantt-grid__week (no text) are kept for a light sense of scale. */
+.gantt-header__row--weeks { display: none; padding-bottom: 2px; }
 
 .gantt-header__weeks {
   flex: 1;
@@ -686,8 +1043,10 @@
   font-family: var(--dash-font-ui);
   font-size: 10px;
   font-weight: 600;
+  /* opacity:0.7 dropped #5c5f61 to an effective ~#888c90 on this header's
+     light background — 3.07:1, an axe-core color-contrast violation. The
+     base token alone already clears 4.5:1. */
   color: var(--dash-secondary);
-  opacity: 0.7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -799,7 +1158,11 @@
   min-width: 0;
 }
 
-/* Light bar = planned span; darker fill = progress made. */
+/* Solid tone-colored bar (matching the approved prototype's .p-gantt-bar
+   convention — reuses the same --tone custom property the Kanban columns
+   already consume, no new tone values introduced). The fill underneath
+   the label darkens the completed portion rather than lightening it, so
+   the bar stays legible with white text at any progress percentage. */
 .gantt-bar {
   position: absolute;
   top: 0;
@@ -807,9 +1170,8 @@
   display: flex;
   align-items: center;
   overflow: hidden;
-  border-radius: 8px;
-  background: var(--tone-soft);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04);
+  border-radius: 6px;
+  background: var(--tone);
   z-index: 2;
   /* The inline width is a percentage of the timeline (min 1.5%), which
      works on desktop's ~820px chart but shrinks to a few illegible
@@ -817,15 +1179,14 @@
      bars visible and tappable regardless of screen width. */
   min-width: 14px;
 }
-.gantt-bar.is-overdue { box-shadow: inset 0 0 0 2px #dc2626; }
+.gantt-bar.is-overdue { background: #dc2626; }
 
 .gantt-bar__fill {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
-  background: var(--tone);
-  opacity: 0.35;
+  background: rgba(0, 0, 0, 0.2);
 }
 
 .gantt-bar__label {
@@ -837,9 +1198,17 @@
   font-family: var(--dash-font-ui);
   font-size: 11px;
   font-weight: 700;
-  color: var(--dash-on-surface);
+  color: #fff;
 }
-.gantt-bar.is-overdue .gantt-bar__label { color: #b42318; }
+.gantt-bar.is-overdue .gantt-bar__label { color: #fff; }
+
+/* Set by dashboard.js's initGanttBarLabelFit() when the label's real
+   scrollWidth exceeds its box: hides it outright instead of letting
+   text-overflow:ellipsis show a clipped fragment like "Ove…". The full
+   status/progress text stays available via the bar's title tooltip and the
+   row's aria-label — same trade-off the ≤767px phone layout already makes
+   on every bar. */
+.gantt-bar__label.is-overflow-hidden { visibility: hidden; }
 
 /* Paging (dashboard.js): 4 rows per page */
 .gantt-pager[hidden] { display: none; }
@@ -882,38 +1251,50 @@
   flex-direction: column;
   min-width: 0;
   border-radius: 14px;
-  border-top: 3px solid var(--tone);
+  /* border-top accent removed 2026-11-05 — redundant with .kanban-column__dot
+     below, which already carries this same var(--tone) in the header; the
+     border was a second, dated-looking encoding of the same column category. */
   background: var(--dash-surface-container-low);
 }
 
+/* P9.5: filled tone-colored header bar, matching the approved prototype's
+   .p-kcol-head convention (a solid chip-bar, not a plain text row with a
+   status dot). Production keeps its own per-status --tone color on each
+   bar instead of the prototype's single flat indigo — a real improvement
+   over the reference, not a regression, since five identically-colored
+   headers would make the columns harder to tell apart at a glance. */
 .kanban-column__header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 14px 14px 10px;
+  margin: 10px 10px 8px;
+  padding: 8px 10px;
+  border-radius: var(--dash-radius-md, 10px);
+  background: var(--tone);
 }
 
 .kanban-column__dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
   border-radius: 50%;
-  background: var(--tone);
+  background: rgba(255, 255, 255, 0.85);
 }
 
 .kanban-column__title {
   flex: 1;
   margin: 0;
   font-family: var(--dash-font-ui);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  color: var(--dash-on-surface);
+  color: #ffffff;
 }
 
 .kanban-column__count {
-  min-width: 26px;
+  min-width: 24px;
   padding: 2px 8px;
   border-radius: var(--dash-radius-full);
-  background: var(--tone-soft);
+  background: #ffffff;
   color: var(--tone);
   font-family: var(--dash-font-ui);
   font-size: 12px;
@@ -994,83 +1375,6 @@
   color: var(--dash-primary);
   font-size: 1.125rem;
   cursor: pointer;
-}
-
-.calendar-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.calendar-nav__btn {
-  background: none;
-  border: none;
-  color: var(--dash-secondary);
-  cursor: pointer;
-}
-
-.calendar-nav__btn:hover {
-  color: var(--dash-primary);
-}
-
-.calendar-nav__label {
-  font-family: var(--dash-font-ui);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--dash-on-surface);
-}
-
-.calendar-weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  text-align: center;
-  font-size: 10px;
-  font-family: var(--dash-font-ui);
-  font-weight: 700;
-  color: var(--dash-secondary);
-  margin-bottom: 8px;
-  opacity: 0.5;
-}
-
-.calendar-days {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  text-align: center;
-  font-size: 14px;
-  font-family: var(--dash-font-display);
-  row-gap: 8px;
-}
-
-.calendar-days span {
-  padding: 4px 0;
-}
-
-.calendar-day--muted {
-  color: rgba(92, 95, 97, 0.3);
-}
-
-.calendar-day--current-month {
-  font-weight: 600;
-  border-radius: var(--dash-radius-full);
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.calendar-day--current-month:hover {
-  background-color: var(--dash-surface-container);
-}
-
-.calendar-day--today {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--dash-primary);
-  color: var(--dash-white);
-  border-radius: var(--dash-radius-full);
-  margin: 0 auto;
 }
 
 .widget__link-btn {
@@ -1207,17 +1511,24 @@
   .dashboard__center { padding: 16px 0; }
 }
 
-/* Board: columns sit side by side and snap into place as you swipe,
-   with the next column peeking in so it's clear there is more. */
+/* P17 Phase 3: matches the prototype's own .p-kanban breakpoints
+   (tokens.css), and the same convention Employee's Task Management board
+   (wwwroot/css/employeetask.css) already uses — the 5-column grid
+   collapses to 2 columns at <=1024px and stacks to 1 at <=480px, instead
+   of staying 5-wide and relying on horizontal swipe-scroll. This replaces
+   the former column-peeking swipe layout, which let the board scroll
+   horizontally instead of adapting (flagged in the P17 Phase 2 report as
+   a pre-existing defect, confirmed to also affect this board). */
 @media (max-width: 1024px) {
   .kanban-board {
-    grid-template-columns: repeat(5, min(300px, 82vw));
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 12px;
+    grid-template-columns: repeat(2, 1fr);
   }
-  .kanban-column { scroll-snap-align: start; }
+}
+
+@media (max-width: 480px) {
+  .kanban-board {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 767px) {
@@ -1270,10 +1581,11 @@
   .gantt-row__track { height: 18px; }
 }
 
-/* Board: short columns stay short, and the next column visibly peeks in. */
+/* Board: short columns stay short within the wrapped 2/1-column grid
+   above (this rule used to re-widen .kanban-board back to a 5-wide swipe
+   strip — removed as part of the same wrap fix). */
 @media (max-width: 1024px) {
   .kanban-board {
-    grid-template-columns: repeat(5, min(300px, 74vw));
     align-items: start;
   }
 }

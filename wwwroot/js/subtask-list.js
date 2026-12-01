@@ -33,7 +33,9 @@
 
     // The first row is permanent: it is built without a remove button, so
     // there is always at least one subtask box. Only added rows can be removed.
-    function createRow(removable, list, totalEl) {
+    // prefill, when given (repopulating after a validation failure on an
+    // unrelated field), overrides the "whatever's left" default below.
+    function createRow(removable, list, totalEl, prefill) {
         var row = document.createElement('div');
         row.className = 'subtask-row';
 
@@ -43,6 +45,8 @@
         input.className = 'pill-input';
         input.setAttribute('data-capitalize', 'title'); // text-format.js
         input.placeholder = 'e.g. Prepare venue logistics';
+        input.setAttribute('aria-label', 'Subtask name'); // placeholder text alone isn't a reliable accessible name
+        if (prefill) input.value = prefill.name || '';
         row.appendChild(input);
 
         var weightGroup = document.createElement('div');
@@ -57,12 +61,30 @@
         weightInput.step = '1';
         // Prefilled with whatever share of 100% isn't already claimed by
         // the other rows, floored at 1 — not an even redistribution, so
-        // typing into one row never silently changes another.
-        var remaining = Math.max(1, MAX_TOTAL - currentTotal(list, null));
+        // typing into one row never silently changes another. Unless
+        // repopulating a previously-typed value (prefill), in which case
+        // that exact value wins instead of "whatever's left."
+        var remaining = prefill ? prefill.weight : Math.max(1, MAX_TOTAL - currentTotal(list, null));
         weightInput.value = String(remaining);
         weightInput.title = 'What share of this directive\'s overall progress this subtask is worth. All subtasks together can\'t add up to more than 100%.';
         weightInput.setAttribute('aria-label', 'Percent of main task progress');
-        weightInput.addEventListener('input', function () { updateTotalReadout(list, totalEl); });
+        weightInput.addEventListener('input', function () {
+            // Catches a pasted non-integer value too — keydown alone doesn't.
+            var digitsOnly = weightInput.value.replace(/[^0-9]/g, '');
+            if (digitsOnly !== weightInput.value) weightInput.value = digitsOnly;
+            updateTotalReadout(list, totalEl);
+        });
+        // The form has novalidate (needed for the Create modal's own JS-driven
+        // submit flow), so the browser's native "whole numbers only" check
+        // never fires — a typed "." would otherwise reach the server, where
+        // SubtaskNames and SubtaskWeights are zipped by position (see
+        // TasksController.Create); an unparseable element could misalign
+        // every subtask after it. Blocking it at the keystroke is simpler and
+        // more certain than relying on exactly how the model binder handles
+        // a bad int.
+        weightInput.addEventListener('keydown', function (e) {
+            if (['.', '-', '+', 'e', 'E'].indexOf(e.key) !== -1) e.preventDefault();
+        });
         weightGroup.appendChild(weightInput);
 
         var percentSign = document.createElement('span');
@@ -98,14 +120,38 @@
         return row;
     }
 
+    // Same repopulation idea as chip-recipient-input.js's data-chip-selected:
+    // the server echoes back what was actually posted (as JSON, since a
+    // subtask has two parts, not just an id) so a validation failure on an
+    // unrelated field doesn't throw away subtasks the SuperAdmin already
+    // typed. Returns [] (not null) on anything unparseable, so a blank or
+    // malformed attribute falls back to the normal single-empty-row start.
+    function parsePrefill(list) {
+        var raw = list.getAttribute('data-subtasks');
+        if (!raw) return [];
+        try {
+            var parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
     function init() {
         var list = document.getElementById('subtaskList');
         var addBtn = document.getElementById('addSubtaskBtn');
         if (!list || !addBtn) return; // absent for Admin/Supervisor pages
 
         var totalEl = document.getElementById('subtaskWeightTotal');
+        var prefill = parsePrefill(list);
 
-        list.appendChild(createRow(false, list, totalEl)); // the permanent first row
+        if (prefill.length > 0) {
+            prefill.forEach(function (entry, i) {
+                list.appendChild(createRow(i > 0, list, totalEl, entry));
+            });
+        } else {
+            list.appendChild(createRow(false, list, totalEl)); // the permanent first row
+        }
         updateTotalReadout(list, totalEl);
 
         addBtn.addEventListener('click', function () {

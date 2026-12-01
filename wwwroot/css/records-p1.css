@@ -1,0 +1,240 @@
+/* ==========================================================
+   DTI Laguna OneLink — Records (Variation P1 port)
+   Source of the design: visual-prototype/variation-p1-production-
+   dashboard-fusion/ *-records.html, record-timeline.html,
+   add-record.html, masterlists.html, digital-locker.html and
+   assets/css/tokens.css.
+
+   Loaded after records.css and scoped under .rp1 (the wrapper on each
+   Records page), so other modules are not affected. Colours come
+   from tokens.css.
+   ========================================================== */
+
+.records-page.rp1 {
+    --p-tint:       #DCEBFC;
+    --p-success-bg: #dcf5e4;
+    --p-success-fg: #166534;
+    --p-warning-bg: #ffefd2;
+    --p-warning-fg: #8a5000;
+    --p-danger-bg:  #fee4e2;
+    --p-danger-fg:  #b42318;
+}
+.rp1 [hidden] { display: none !important; }
+.rp1 a:focus-visible,
+.rp1 button:focus-visible,
+.rp1 select:focus-visible,
+.rp1 input:focus-visible,
+.rp1 textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ── Page head and workspace tabs ──────────────────────────── */
+.rp1 .rp1-page-head { margin: 0 0 16px; }
+.rp1 .rp1-page-head h2 { margin: 0 0 4px; font-family: var(--font-display); font-size: 23px; font-weight: 800; letter-spacing: -0.01em; }
+.rp1 .rp1-page-head p { margin: 0; font-size: 13.5px; color: var(--on-surface-variant); }
+.rp1 .rp1-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 20px; border-bottom: 2px solid var(--outline-variant); }
+.rp1 .rp1-tab {
+    display: inline-flex; align-items: center; gap: 8px;
+    min-height: 40px; padding: 0 16px; margin-bottom: -2px;
+    border-bottom: 3px solid transparent;
+    font-size: 13.5px; font-weight: 700; color: var(--on-surface-variant); text-decoration: none;
+}
+.rp1 .rp1-tab .material-symbols-outlined { font-size: 18px; }
+.rp1 .rp1-tab.is-active { color: var(--primary); border-bottom-color: var(--primary); }
+.rp1 .rp1-tab:hover { color: var(--primary); }
+
+.rp1 .btn { border-radius: var(--radius-md); }
+.rp1 a.btn { text-decoration: none; }
+.rp1 .rp1-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+
+/* ── Tiles ─────────────────────────────────────────────────── */
+.rp1 .rec-metric-card { border: 1px solid var(--outline-variant); box-shadow: none; text-decoration: none; color: inherit; }
+.rp1 .rec-metric-card__label { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.rp1 .rec-tone-saved .rec-metric-card__icon { background: var(--p-success-bg); color: var(--p-success-fg); }
+.rp1 .rec-tone-saved .rec-metric-card__value { color: var(--p-success-fg); }
+.rp1 a.rec-metric-card:hover { background: var(--p-tint); }
+.rp1 .rp1-note { margin: 8px 0 16px; font-size: 12.5px; color: var(--on-surface-variant); }
+
+/* ── Current Masterlist / All Records ──────────────────────── */
+.rp1 .rp1-scope { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 16px; background: var(--p-tint); border: 1px solid var(--outline-variant); border-radius: var(--radius-full); }
+.rp1 .rp1-scope__btn { min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-full); background: transparent; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--on-surface-variant); cursor: pointer; }
+.rp1 .rp1-scope__btn.is-active { background: var(--primary); color: #fff; }
+.rp1 .rp1-title-row { display: flex; align-items: center; gap: 6px; }
+.rp1 .rp1-title-row .card-title { margin: 0; }
+
+/* ── Table: blue header, one bordered block ────────────────── */
+.rp1 .table-wrapper { border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); }
+.rp1 table.rp1-table { width: 100%; min-width: 0; table-layout: auto; border-collapse: collapse; }
+.rp1 table.rp1-table thead th {
+    position: static; padding: 11px 12px; background: var(--primary); color: #fff;
+    border: 0; font-size: 11.5px; font-weight: 700; text-align: left; text-transform: none; letter-spacing: 0; white-space: nowrap;
+}
+.rp1 table.rp1-table tbody td { position: static; padding: 12px; background: transparent; border: 0; border-bottom: 1px solid var(--outline-variant); vertical-align: middle; font-size: 13px; overflow-wrap: anywhere; }
+.rp1 table.rp1-table tbody tr:last-child td { border-bottom: 0; }
+.rp1 table.rp1-table tbody tr:hover td { background: var(--p-tint); }
+.rp1 td.rp1-cell-code { white-space: nowrap; font-weight: 700; }
+.rp1 td.rp1-cell-title { min-width: 160px; }
+.rp1 td.rp1-cell-actions { width: 210px; }
+/* Keeps screen-reader-only text in far cells inside the scrolling frame. */
+.rp1 .table-wrapper { position: relative; }
+.rp1 td.rp1-cell-location, .rp1 td.rp1-cell-filing { min-width: 140px; }
+.rp1 td.rp1-cell-period { min-width: 120px; }
+.rp1 td.rp1-cell-medium { min-width: 100px; }
+
+/* Wide screens: with every masterlist column the table scrolls sideways
+   inside its frame (never the page). Code and Actions stay in view. */
+@media (min-width: 1200px) {
+    .rp1 table.rp1-table thead th.rp1-col-code, .rp1 table.rp1-table tbody td.rp1-cell-code { position: sticky; left: 0; z-index: 2; }
+    .rp1 table.rp1-table thead th.rp1-col-actions, .rp1 table.rp1-table tbody td.rp1-cell-actions { position: sticky; right: 0; z-index: 2; }
+    .rp1 table.rp1-table thead th.rp1-col-code, .rp1 table.rp1-table thead th.rp1-col-actions { z-index: 3; }
+    .rp1 table.rp1-table tbody td.rp1-cell-code { background: #fff; box-shadow: 1px 0 0 var(--outline-variant); }
+    .rp1 table.rp1-table tbody td.rp1-cell-actions { background: #fff; box-shadow: -1px 0 0 var(--outline-variant); width: 190px; min-width: 190px; }
+    .rp1 table.rp1-table tbody tr:hover td.rp1-cell-code,
+    .rp1 table.rp1-table tbody tr:hover td.rp1-cell-actions { background: var(--p-tint); }
+}
+.rp1 table.rp1-table .row-actions { display: flex; flex-wrap: wrap; gap: 6px; opacity: 1; }
+.rp1 table.rp1-table .row-actions .btn { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.rp1 .rp1-tag { display: inline-block; padding: 3px 9px; border-radius: var(--radius-full); background: var(--p-tint); font-size: 11px; font-weight: 700; color: var(--on-surface-variant); }
+.rp1 .rp1-muted { color: var(--on-surface-variant); font-size: 12.5px; }
+
+.rp1 .rp1-due { display: inline-flex; flex-direction: column; gap: 2px; }
+.rp1 .rp1-due__date { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 84px; }
+.rp1 .rp1-due--soon, .rp1 .rp1-due--ended { padding: 4px 8px; border-radius: var(--radius-md); font-weight: 700; }
+.rp1 .rp1-due--soon { background: var(--p-warning-bg); color: var(--p-warning-fg); }
+.rp1 .rp1-due--ended { background: var(--p-danger-bg); color: var(--p-danger-fg); }
+.rp1 .rp1-due__note { font-size: 11px; font-weight: 600; }
+
+.rp1 .rp1-btn-danger { color: var(--p-danger-fg); border-color: #f0b7bb; }
+.rp1 .rp1-btn-danger:hover { background: var(--p-danger-bg); }
+.rp1 .disposal-btn--danger { color: var(--p-danger-fg); border-color: #f0b7bb; }
+
+/* Narrower than the full table: each record becomes a card. */
+@media (max-width: 1199px) {
+    .rp1 table.rp1-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .rp1 table.rp1-table, .rp1 table.rp1-table tbody, .rp1 table.rp1-table tr { display: block; width: 100%; }
+    .rp1 table.rp1-table tbody tr { padding: 10px 0; border-bottom: 1px solid var(--outline-variant); }
+    .rp1 table.rp1-table tbody tr:last-child { border-bottom: 0; }
+    .rp1 table.rp1-table tbody td { display: flex; justify-content: space-between; gap: 12px; width: auto; min-width: 0; padding: 4px 14px; border: 0; text-align: right; white-space: normal; }
+    .rp1 table.rp1-table tbody td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 700; color: var(--on-surface-variant); text-align: left; }
+    .rp1 table.rp1-table tbody td.rp1-cell-actions { display: block; padding-top: 10px; }
+    .rp1 table.rp1-table tbody td.rp1-cell-actions::before { content: none; }
+    .rp1 table.rp1-table .row-actions { justify-content: flex-end; }
+    .rp1 table.rp1-table .row-actions .btn { min-height: 40px; }
+    .rp1 table.rp1-table tbody tr.empty-row td { display: block; text-align: center; }
+}
+
+/* ══ Record Details (record-timeline.html) ═════════════════ */
+.rp1 .rp1-breadcrumb { margin: 0 0 12px; font-size: 13.5px; }
+.rp1 .rp1-details__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 0 0 16px; }
+.rp1 .rp1-details__code { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--on-surface-variant); }
+.rp1 .rp1-details__title { margin: 4px 0 8px; font-family: var(--font-display); font-size: 23px; font-weight: 800; overflow-wrap: anywhere; }
+.rp1 .rp1-details__badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.rp1 .rp1-details__actions, .rp1 .rp1-card-head__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp1 .rp1-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+.rp1.rp1-details .card-title { font-size: 16px; }
+.rp1 .rp1-meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin: 12px 0 0; }
+.rp1 .rp1-meta dt { font-size: 12.5px; color: var(--on-surface-variant); }
+.rp1 .rp1-meta dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+.rp1 .rp1-steps { display: flex; flex-wrap: wrap; gap: 6px 4px; margin: 8px 0; padding: 0; list-style: none; }
+.rp1 .rp1-step { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: var(--radius-full); background: var(--p-tint); font-size: 12px; font-weight: 700; color: var(--on-surface-variant); }
+.rp1 .rp1-step + .rp1-step::before { content: "\203A"; margin: 0 8px 0 -4px; color: var(--on-surface-variant); }
+.rp1 .rp1-step.is-done { color: var(--primary); }
+.rp1 .rp1-step.is-current { background: var(--primary); color: #fff; }
+.rp1 .rp1-step.is-current::before { color: #fff; }
+.rp1 .rp1-lifecycle-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp1 .rp1-authority { margin-top: 16px; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--surface-container-low); font-size: 13px; }
+.rp1 .rp1-authority p { margin: 2px 0; overflow-wrap: anywhere; }
+.rp1 .rp1-authority__title { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.rp1 .rp1-flag { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: var(--radius-full); background: var(--p-tint); font-size: 12px; font-weight: 700; color: var(--on-surface-variant); }
+.rp1 .rp1-flag--ok { background: var(--p-success-bg); color: var(--p-success-fg); }
+.rp1 .rp1-flag--soon { background: var(--p-warning-bg); color: var(--p-warning-fg); }
+.rp1 .rp1-flag--ended { background: var(--p-danger-bg); color: var(--p-danger-fg); }
+.rp1 .rp1-approval { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 0; }
+.rp1 .rp1-files { margin: 8px 0 0; padding: 0; list-style: none; }
+.rp1 .rp1-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--outline-variant); }
+.rp1 .rp1-file > .material-symbols-outlined { color: var(--primary); }
+.rp1 .rp1-file__text { flex: 1 1 200px; min-width: 0; }
+.rp1 .rp1-file__text p { margin: 0; overflow-wrap: anywhere; }
+.rp1 .rp1-file__name { font-size: 13.5px; font-weight: 700; }
+.rp1 .rp1-file__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp1 .rp1-empty { margin: 8px 0 0; padding: 16px; border: 1px dashed var(--outline-variant); border-radius: var(--radius-lg); text-align: center; color: var(--on-surface-variant); font-size: 13px; }
+.rp1 .rp1-upload-status { margin: 8px 0 0; font-size: 13px; }
+.rp1 .rp1-upload-status:empty { display: none; }
+.rp1 .rp1-upload-status.is-error { color: var(--p-danger-fg); font-weight: 700; }
+
+/* ══ Dialogs and the record form (.p-modal, .p-form-section) ═ */
+.rp1 .rp1-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 32px); margin: auto; padding: 0; border: 0; border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden; color: var(--on-surface); }
+.rp1 .rp1-dialog--form { width: min(760px, calc(100vw - 24px)); }
+.rp1 .rp1-dialog[open] { display: flex; flex-direction: column; }
+.rp1 .rp1-dialog::backdrop { background: rgba(11, 28, 48, .55); }
+.rp1 .rp1-dialog__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--outline-variant); }
+.rp1 .rp1-dialog__head h2 { margin: 0 0 4px; font-size: 18px; }
+.rp1 .rp1-dialog__head p { margin: 0; font-size: 12.5px; color: var(--on-surface-variant); }
+.rp1 .rp1-dialog__close { display: inline-flex; padding: 6px; border: 1px solid var(--outline-variant); border-radius: 50%; background: #fff; cursor: pointer; }
+.rp1 .rp1-dialog__form { display: flex; flex-direction: column; min-height: 0; margin: 0; }
+.rp1 .rp1-dialog__body { overflow-y: auto; padding: 16px 20px; }
+.rp1 .rp1-dialog__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--outline-variant); background: #fff; }
+.rp1 .rp1-fieldset { margin: 0 0 16px; padding: 12px 16px 4px; border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); min-width: 0; }
+.rp1 .rp1-fieldset legend { padding: 0 6px; font-size: 14.5px; font-weight: 700; }
+.rp1 .rp1-fieldset__sub { margin: 0 0 10px; font-size: 12.5px; color: var(--on-surface-variant); }
+.rp1 .rp1-field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+@media (max-width: 640px) { .rp1 .rp1-field-row { grid-template-columns: minmax(0, 1fr); } }
+.rp1 .rp1-field { display: flex; flex-direction: column; gap: 5px; margin: 0 0 12px; min-width: 0; }
+.rp1 .rp1-field label { font-size: 12.5px; font-weight: 700; }
+.rp1 .rp1-label-row { display: flex; align-items: center; gap: 6px; }
+.rp1 .rp1-req { color: var(--p-danger-fg); }
+.rp1 .rp1-field input, .rp1 .rp1-field select, .rp1 .rp1-field textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--outline); border-radius: var(--radius-md);
+    background: #fff; font: inherit; font-size: 13.5px; color: var(--on-surface);
+}
+.rp1 .rp1-hint { font-size: 12px; color: var(--on-surface-variant); }
+.rp1 .rp1-field__msg { display: none; font-size: 12px; font-weight: 700; color: var(--p-danger-fg); }
+.rp1 .rp1-field.is-invalid .rp1-field__msg, .rp1 .rp1-field__msg--show { display: block; }
+.rp1 .rp1-field.is-invalid input, .rp1 .rp1-field.is-invalid select { border-color: var(--p-danger-fg); }
+.rp1 .rp1-error-summary { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--p-danger-fg); border-radius: var(--radius-md); background: var(--p-danger-bg); color: #7a1610; font-size: 13px; }
+.rp1 .rp1-error-summary ul { margin: 6px 0 0; padding-left: 18px; }
+
+@media (max-width: 599px) {
+    .rp1 .rp1-scope { display: flex; width: 100%; }
+    .rp1 .rp1-scope__btn { flex: 1; min-height: 40px; }
+    .rp1 .rp1-actions .btn, .rp1 .rp1-details__actions .btn { flex: 1 1 100%; justify-content: center; }
+    .rp1 .rp1-tab { padding: 0 10px; }
+}
+
+/* Date fields focus their inner parts, which :focus-visible misses. */
+.rp1 .rp1-field input:focus,
+.rp1 .rp1-field input:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* ── Digital Locker ────────────────────────────────────────── */
+.rp1 .locker-search { flex: 1 1 220px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--outline); border-radius: var(--radius-md); background: #fff; font: inherit; font-size: 13.5px; color: var(--on-surface); }
+
+/* ── Digital Locker folders: a list with name and date modified ── */
+.rp1 .locker-folders { width: 100%; margin: 0 0 8px; border-collapse: collapse; border: 1px solid var(--outline-variant); font-size: 13.5px; }
+.rp1 .locker-folders th { padding: 8px 12px; border-bottom: 1px solid var(--outline-variant); background: #f4f6fb; font-size: 12px; font-weight: 700; color: var(--on-surface-variant); text-align: left; }
+.rp1 .locker-folders td { padding: 4px 12px; border-top: 1px solid #e3e6ef; vertical-align: middle; }
+.rp1 .locker-folders tbody tr:hover { background: var(--p-tint); }
+.rp1 .locker-folders th:nth-child(2) { width: 190px; }
+.rp1 .locker-folders th:last-child { width: 170px; }
+.rp1 .locker-folder-open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0; border: 0; background: none; font: inherit; color: var(--on-surface); text-align: left; cursor: pointer; }
+.rp1 .locker-folder-name { min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.rp1 .locker-folder-count { flex: 0 0 auto; font-size: 12px; color: var(--on-surface-variant); }
+.rp1 .locker-folder-icon { flex: 0 0 auto; font-size: 24px; font-variation-settings: 'FILL' 1; color: #e0a526; }
+.rp1 .locker-folder-date { color: var(--on-surface-variant); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp1 .locker-folder-actions { text-align: right; white-space: nowrap; }
+.rp1 .locker-folder-actions .btn + .btn { margin-left: 6px; }
+.rp1 .locker-no-folders { margin: 0 0 8px; font-size: 13px; color: var(--on-surface-variant); }
+.rp1 .locker-path { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 16px 0 12px; }
+.rp1 .locker-path > .btn + .locker-files-title { margin-right: auto; }
+.rp1 .locker-files-title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.rp1 .locker-files-title > span:last-child { font-size: 12.5px; font-weight: 400; color: var(--on-surface-variant); }
+.rp1 .locker-link { min-height: 24px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--primary); text-decoration: underline; cursor: pointer; }
+
+/* Phones: the date sits under the folder name. */
+@media (max-width: 640px) {
+    .rp1 .locker-folders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .rp1 .locker-folders, .rp1 .locker-folders tbody, .rp1 .locker-folders tr, .rp1 .locker-folders td { display: block; width: 100%; }
+    .rp1 .locker-folders tbody tr { padding: 6px 12px 10px; }
+    .rp1 .locker-folders tbody tr + tr { border-top: 1px solid var(--outline-variant); }
+    .rp1 .locker-folders td { padding: 0; border: 0; }
+    .rp1 .locker-folders td.locker-folder-date { padding-left: 34px; font-size: 12.5px; }
+    .rp1 .locker-folder-date::before { content: "Modified "; }
+    .rp1 .locker-folders td.locker-folder-actions { padding-top: 6px; padding-left: 34px; text-align: left; }
+}

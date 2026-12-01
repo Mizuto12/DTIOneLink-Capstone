@@ -188,7 +188,7 @@
                 </div>
                 <div>
                     <h3 class="um-section-title">All Accounts</h3>
-                    <p class="um-section-desc">@(canChangeStanding ? "Manage each account's role, division and access" : "Manage staff accounts and their access")</p>
+                    <p class="um-section-desc">@(canChangeStanding ? "Manage each account's role, division and access" : $"Manage staff accounts and their access — showing {currentDepartment ?? "your division"} only")</p>
                 </div>
             </div>
             <div class="um-total-badge">
@@ -215,7 +215,7 @@
                     <p class="um-temp-password-row">
                         <span class="um-temp-password-value" id="umTempPasswordValue">@tempPassword</span>
                         <button type="button" class="um-temp-password-copy" id="umTempPasswordCopy" data-password="@tempPassword" aria-label="Copy temporary password">
-                            <span class="material-symbols-outlined">content_copy</span>
+                            <span class="material-symbols-outlined">description</span>
                         </button>
                     </p>
                     <p>Give it to them in person or by phone. It is shown only this once. They must choose their own password when they log in with it.</p>
@@ -376,7 +376,7 @@
                                                         <input type="hidden" name="id" value="@user.Id" />
                                                         <button type="submit" class="um-btn-secondary-action"
                                                                 title="Resend Activation Link" aria-label="Resend activation link to @user.FullName">
-                                                            <span class="material-symbols-outlined" aria-hidden="true">forward_to_inbox</span>
+                                                            <span class="material-symbols-outlined" aria-hidden="true">send</span>
                                                             <span class="um-btn-txt">Resend Link</span>
                                                         </button>
                                                     </form>
