@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace DTIOneLink.Tests.Integration;
@@ -116,5 +117,113 @@ public class TimeLogsIntegrationTests : IDisposable
         var body = await page.Content.ReadAsStringAsync();
 
         Assert.Contains("No time logs yet.", body);
+    }
+
+    // ---------- P35: summary, filters, views ----------
+
+    private async Task<int> AddSessionsAsync(int userId, params (DateTime In, DateTime? Out)[] sessions)
+    {
+        using var db = _factory.CreateDbContext();
+        foreach (var (timeIn, timeOut) in sessions)
+        {
+            db.TimeLogs.Add(new DTIOneLink.Models.TimeLog { UserId = userId, TimeInUtc = timeIn, TimeOutUtc = timeOut });
+        }
+        await db.SaveChangesAsync();
+        return sessions.Length;
+    }
+
+    [Fact]
+    public async Task TimeLogs_Summary_CountsOnlyTheCallersOwnSessionsAndDays()
+    {
+        var aliceId = await SeedUserAndLogInAsync("alice@dti.gov.ph"); // the login made 1 open session, today
+        await AddSessionsAsync(aliceId,
+            (new DateTime(2025, 3, 3, 0, 0, 0, DateTimeKind.Utc), new DateTime(2025, 3, 3, 8, 0, 0, DateTimeKind.Utc)),
+            (new DateTime(2025, 3, 3, 9, 0, 0, DateTimeKind.Utc), new DateTime(2025, 3, 3, 9, 30, 0, DateTimeKind.Utc)));
+        using (var db = _factory.CreateDbContext())
+        {
+            db.Users.Add(IntegrationTestHelpers.NewActiveUser("Employee", "Business Development Division", username: "bob@dti.gov.ph"));
+            await db.SaveChangesAsync();
+            var bob = db.Users.First(u => u.Username == "bob@dti.gov.ph");
+            await AddSessionsAsync(bob.Id, (new DateTime(2024, 5, 5, 1, 0, 0, DateTimeKind.Utc), new DateTime(2024, 5, 5, 2, 0, 0, DateTimeKind.Utc)));
+        }
+
+        var body = await (await _client.GetAsync("/TimeLogs")).Content.ReadAsStringAsync();
+
+        // 3 sessions on 2 days (Mar 3, 2025 holds two; today holds the login).
+        Assert.Matches(@"<dt>Sessions</dt>\s*<dd>3</dd>", body);
+        Assert.Matches(@"<dt>Days with sign-ins</dt>\s*<dd>2</dd>", body);
+        Assert.DoesNotContain("May 5, 2024", body);
+    }
+
+    [Fact]
+    public async Task TimeLogs_FromAfterTo_ExplainsAndListsNothing()
+    {
+        await SeedUserAndLogInAsync("alice@dti.gov.ph");
+
+        var body = await (await _client.GetAsync("/TimeLogs?from=2026-11-15&to=2026-11-05")).Content.ReadAsStringAsync();
+
+        Assert.Contains("The From date is after the To date", body);
+        Assert.Contains("No time logs in this date range.", body);
+        Assert.DoesNotContain("Still signed in", body);
+    }
+
+    [Fact]
+    public async Task TimeLogs_UnreadableDate_SaysItWasNotUsed_AndStillShowsTheSessions()
+    {
+        await SeedUserAndLogInAsync("alice@dti.gov.ph");
+
+        var body = await (await _client.GetAsync("/TimeLogs?from=not-a-date")).Content.ReadAsStringAsync();
+
+        Assert.Contains("so it was not used", body);
+        Assert.Contains("Still signed in", body);
+    }
+
+    [Fact]
+    public async Task TimeLogs_ClearLink_DropsTheRange_ButKeepsTheView()
+    {
+        await SeedUserAndLogInAsync("alice@dti.gov.ph");
+
+        var body = await (await _client.GetAsync("/TimeLogs?from=2020-01-01&to=2020-01-31&view=daily")).Content.ReadAsStringAsync();
+
+        Assert.Contains("href=\"/TimeLogs?view=daily\">Clear the filter", body);
+    }
+
+    [Fact]
+    public async Task TimeLogs_DailyView_ShowsTheSummaryTableInsteadOfTheSessionList()
+    {
+        await SeedUserAndLogInAsync("alice@dti.gov.ph");
+
+        var daily = await (await _client.GetAsync("/TimeLogs?view=daily")).Content.ReadAsStringAsync();
+        var sessions = await (await _client.GetAsync("/TimeLogs")).Content.ReadAsStringAsync();
+
+        Assert.Contains("id=\"daily-summary\"", daily);
+        Assert.DoesNotContain("data-session-id", daily);
+        Assert.Contains("data-session-id", sessions);
+        Assert.DoesNotContain("id=\"daily-summary\"", sessions);
+    }
+
+    [Fact]
+    public async Task TimeLogs_PageBeyondTheEnd_ShowsTheLastPage_AndPagesAreWholeDays()
+    {
+        var aliceId = await SeedUserAndLogInAsync("alice@dti.gov.ph");
+        // 10 more days of two sessions each: 11 days in all (with today), 7 to a page.
+        var sessions = Enumerable.Range(1, 10).SelectMany(d => new[]
+        {
+            (new DateTime(2025, 1, 1, 1, 0, 0, DateTimeKind.Utc).AddDays(d), (DateTime?)new DateTime(2025, 1, 1, 2, 0, 0, DateTimeKind.Utc).AddDays(d)),
+            (new DateTime(2025, 1, 1, 3, 0, 0, DateTimeKind.Utc).AddDays(d), (DateTime?)new DateTime(2025, 1, 1, 4, 0, 0, DateTimeKind.Utc).AddDays(d)),
+        }).ToArray();
+        await AddSessionsAsync(aliceId, sessions);
+
+        var last = await (await _client.GetAsync("/TimeLogs?page=99")).Content.ReadAsStringAsync();
+        var first = await (await _client.GetAsync("/TimeLogs")).Content.ReadAsStringAsync();
+
+        Assert.Contains("Days 8–11 of 11", last);
+        Assert.Contains("Days 1–7 of 11", first);
+        // Every day heading belongs to one page only.
+        var firstDays = Regex.Matches(first, "class=\"tl1-day__date\">([^<]+)<").Select(m => m.Groups[1].Value).ToList();
+        var lastDays = Regex.Matches(last, "class=\"tl1-day__date\">([^<]+)<").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(7, firstDays.Count);
+        Assert.Equal(4, lastDays.Count);
+        Assert.Empty(firstDays.Intersect(lastDays));
     }
 }

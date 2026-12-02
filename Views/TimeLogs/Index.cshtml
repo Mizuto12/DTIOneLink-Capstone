@@ -11,27 +11,33 @@
 
     int page = ViewBag.Page ?? 1;
     int totalPages = ViewBag.TotalPages ?? 1;
+    string view = ViewBag.View ?? "sessions";
+    int sessionCount = ViewBag.SessionCount ?? 0;
+    int dayCount = ViewBag.DayCount ?? 0;
+    int daysPerPage = ViewBag.DaysPerPage ?? 7;
+    string? filterError = ViewBag.FilterError;
+    bool capped = ViewBag.Capped ?? false;
+    DateTime? latestSignInUtc = ViewBag.LatestSignInUtc;
 
-    // This page is primarily an audit trail of account access — when did
-    // this account sign in and out — not a certified attendance record.
-    // The session list below still computes no duration (per-session length,
-    // daily/weekly/monthly totals): forensic precision, not "hours worked."
-    // The separate, explicitly-labeled Daily Summary section further down
-    // IS a deliberate exception — an informal, opt-in first-in/last-out
-    // reference (Say, OPD, chat on 2026-10-23) — kept visually and
-    // structurally distinct from the office's real DTR: no AM/PM split, no
-    // computed Late/Undertime, no leave handling, since it can't tell an
-    // absence from an approved leave day. FullTimestamp carries the exact
-    // millisecond value, shown only on hover, for the same reason an audit
-    // trail cares about exact timestamps — forensic precision, not "hours worked."
+    // This page is an audit trail of account access (when this account signed
+    // in and out), not a certified attendance record. The session list
+    // computes no per-session duration. The separate, explicitly labelled
+    // Daily Summary is a deliberate, informal exception (Say, OPD, chat on
+    // 2026-10-23): earliest sign-in and latest sign-out per day plus the time
+    // signed in, with no AM/PM split, no Late/Undertime and no leave handling,
+    // since it cannot tell an absence from an approved leave day.
+    //
+    // Every role sees only its own sessions: TimeLogsController filters by
+    // the signed-in user and has no way to ask for anyone else's.
     string FullTimestamp(DateTime phTime) => phTime.ToString("MMM d, yyyy 'at' h:mm:ss.fff tt");
 
-    // A session stays grouped under the day it started, but an overnight
-    // session's time-out needs a visible marker — otherwise "11:05 PM ->
-    // 9:48 AM" reads as a time-logic error instead of a timestamp that
-    // crossed midnight. This flags which calendar date, not how long.
-    string OvernightSuffix(DateTime timeInPh, DateTime timeOutPh) =>
-        timeOutPh.Date > timeInPh.Date ? $" +{(timeOutPh.Date - timeInPh.Date).Days}d" : "";
+    // A session stays under the day it started. An overnight time-out gets a
+    // visible marker, otherwise "11:52 PM to 7:41 AM" reads as a mistake.
+    string OvernightLabel(DateTime timeInPh, DateTime timeOutPh)
+    {
+        var d = (timeOutPh.Date - timeInPh.Date).Days;
+        return d <= 0 ? "" : d == 1 ? "next day" : $"+{d} days";
+    }
 
     var today = TimeZoneHelper.PhilippineToday;
     string DateLabel(DateTime d) =>
@@ -39,9 +45,9 @@
         d == today.AddDays(-1) ? "Yesterday" :
         d.ToString("MMM d, yyyy");
     string Iso(DateTime d) => d.ToString("yyyy-MM-dd");
+    string Pretty(string? iso) => DateTime.TryParse(iso, out var parsed) ? parsed.ToString("MMM d, yyyy") : "";
 
-    // Each day's sessions, newest day first (logs already arrive newest
-    // session first from the controller, so grouping preserves that order).
+    // Each day's sessions, newest day first (logs arrive newest session first).
     var days = Model
         .Select(log => new
         {
@@ -58,14 +64,21 @@
         })
         .ToList();
 
-    string PageUrl(int p) => Url.Action("Index", new { from = ViewBag.FromDate, to = ViewBag.ToDate, page = p }) ?? "";
+    var filterActive = ViewBag.FromDate != null || ViewBag.ToDate != null;
+    string RangeText() =>
+        ViewBag.FromDate != null && ViewBag.ToDate != null ? $"{Pretty(ViewBag.FromDate)} to {Pretty(ViewBag.ToDate)}"
+        : ViewBag.FromDate != null ? $"Since {Pretty(ViewBag.FromDate)}"
+        : ViewBag.ToDate != null ? $"Up to {Pretty(ViewBag.ToDate)}"
+        : "All dates";
 
-    // Daily Summary rows — earliest sign-in and latest sign-out per day,
-    // built from the same `days` grouping above. A day with an open
-    // (still-active) session has no "latest time out" yet, shown as such
-    // rather than guessed at. Hours Logged sums each session's own elapsed
-    // time (an in-progress session counts up to now), matching the running
-    // total already shown elsewhere on this page for an active day.
+    string PageUrl(int p) => Url.Action("Index", new { from = ViewBag.FromDate, to = ViewBag.ToDate, view = view == "daily" ? "daily" : null, page = p > 1 ? p : (int?)null }) ?? "";
+    string ViewUrl(string v) => Url.Action("Index", new { from = ViewBag.FromDate, to = ViewBag.ToDate, view = v == "daily" ? "daily" : null }) ?? "";
+    // Clearing the range keeps the chosen view.
+    string ClearUrl() => Url.Action("Index", new { view = view == "daily" ? "daily" : null }) ?? "";
+
+    // Time signed in: each session's own elapsed time (an open session counts
+    // up to now). A session ended by signing in again, instead of Sign out, is
+    // counted until that next sign-in.
     var nowPh = TimeZoneHelper.ToPhilippineTime(DateTime.UtcNow);
     string FormatHours(TimeSpan span)
     {
@@ -79,40 +92,72 @@
         var totalSpan = day.Sessions.Aggregate(TimeSpan.Zero, (sum, x) => sum + ((x.TimeOutPh ?? nowPh) - x.TimeInPh));
         return new { day.Date, EarliestIn = earliestIn, LatestOut = latestOut, StillActive = day.HasActive, Total = totalSpan };
     }).ToList();
+
+    var firstDay = (page - 1) * daysPerPage + 1;
+    var lastDay = Math.Min(page * daysPerPage, dayCount);
+    const int visibleCap = 5;
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/time-logs.css" asp-append-version="true">
 }
 
-@* P16.6: was <main> — the shared layout already provides the page's one
-   real <main id="main-content">, so this nested one duplicated the main
-   landmark (axe-core landmark-main-is-top-level / landmark-no-duplicate-main),
-   same pre-existing pattern already fixed the same way in Records/Index.cshtml
-   (P10.1.3.1) and Tasks/Checklist.cshtml (P15.3). A <div> keeps the exact
-   same styling (time-logs.css targets .time-logs-page, not the element
-   type) with no visual change. *@
-<div class="time-logs-page">
+@* The shared layout already provides the page's one <main>. *@
+<div class="time-logs-page tl1">
 
-    <!-- P16.4: page-header/page-title/page-subtitle, matching the convention
-         already established in Reports (P16.3) and Task Management — this
-         page previously had no on-page title at all, relying solely on the
-         sidebar nav's active-item highlight for wayfinding. Subtitle keeps
-         the same "audit trail, not attendance" framing as the code comments
-         above and the Daily Summary note further down, so the page is
-         honest about what it is right from the top. -->
-    <div class="page-header">
-        <div class="page-header-text">
-            <h2 class="page-title">Time Logs</h2>
-            <p class="page-subtitle">Your sign-in and sign-out history, grouped by day — an audit trail, not a certified attendance record.</p>
-        </div>
+    <div class="tl1-head">
+        <h2>Time Logs</h2>
+        <p>
+            Your own sign-in and sign-out history, newest first. An audit trail of when your account was used,
+            not a certified attendance record.
+            @if (userRole == "Admin" || userRole == "SuperAdmin")
+            {
+                <text> It shows your account only. Other people's sign-ins are not available here.</text>
+            }
+        </p>
     </div>
 
-    <div class="time-logs-toolbar">
+    <section class="tl1-overview" aria-labelledby="tl1-summary-title">
+        <div class="tl1-overview__head">
+            <h3 id="tl1-summary-title">Summary</h3>
+            <span>@RangeText()</span>
+        </div>
+        <dl class="tl1-overview__row">
+            <div><dt>@(sessionCount == 1 ? "Session" : "Sessions")</dt><dd>@sessionCount</dd></div>
+            <div><dt>@(dayCount == 1 ? "Day with sign-ins" : "Days with sign-ins")</dt><dd>@dayCount</dd></div>
+            <div>
+                <dt>Latest sign-in</dt>
+                <dd>
+                    @if (latestSignInUtc.HasValue)
+                    {
+                        var latest = TimeZoneHelper.ToPhilippineTime(latestSignInUtc.Value);
+                        <text>@DateLabel(latest.Date), @latest.ToString("h:mm tt")</text>
+                    }
+                    else
+                    {
+                        <text>—</text>
+                    }
+                </dd>
+            </div>
+        </dl>
+        @if (capped)
+        {
+            <p class="tl1-overview__note" role="note">
+                Only the newest @(((int)ViewBag.MaxRows).ToString("N0")) of your @(((int)ViewBag.MatchingCount).ToString("N0")) sessions in this range are shown.
+                Choose a shorter range to see older ones.
+            </p>
+        }
+    </section>
+
+    <div class="tl1-toolbar">
         @* The From/To boxes stay typeable (mm/dd/yyyy); the calendar buttons
            (time-logs-range.js) open a compact calendar that fills the box
            beside them. Same GET from/to parameters as before. *@
-        <form class="time-logs-filter" method="get" id="tlFilter">
+        <form class="time-logs-filter tl1-filter" method="get" id="tlFilter" aria-label="Filter by date">
+            @if (view == "daily")
+            {
+                <input type="hidden" name="view" value="daily">
+            }
             <div class="field">
                 <label for="filter-from">From</label>
                 <div class="tl-date" data-role="from">
@@ -137,11 +182,11 @@
             </div>
             <div class="filter-actions">
                 <button class="btn btn-primary" type="submit">
-                    <span class="material-symbols-outlined">done</span> Apply
+                    <span class="material-symbols-outlined" aria-hidden="true">done</span> Apply
                 </button>
-                @if (ViewBag.FromDate != null || ViewBag.ToDate != null)
+                @if (filterActive)
                 {
-                    <a class="btn btn-outline" href="@Url.Action("Index")">Clear</a>
+                    <a class="btn btn-outline" href="@ClearUrl()">Clear</a>
                 }
             </div>
 
@@ -150,14 +195,14 @@
             <div class="tl-cal" id="tlCalendar" role="dialog" aria-label="Choose a date" hidden>
                 <div class="tl-cal__head">
                     <button type="button" class="tl-cal__nav" data-step="-1" aria-label="Previous month">
-                        <span class="material-symbols-outlined">chevron_left</span>
+                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
                     </button>
                     <div class="tl-cal__pickers">
                         <select class="tl-cal__month" aria-label="Month"></select>
                         <select class="tl-cal__year" aria-label="Year"></select>
                     </div>
                     <button type="button" class="tl-cal__nav" data-step="1" aria-label="Next month">
-                        <span class="material-symbols-outlined">chevron_right</span>
+                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
                     </button>
                 </div>
                 <div class="tl-cal__weekdays" aria-hidden="true">
@@ -170,38 +215,64 @@
                 </div>
             </div>
         </form>
-        @if (dailySummaries.Any())
-        {
-            <button type="button" class="btn btn-outline" id="toggle-daily-summary" aria-expanded="false">
-                <span class="material-symbols-outlined">assessment</span> Daily Summary
-            </button>
-        }
+
+        @* Two views of the same sessions; Sessions is the default. *@
+        <nav class="tl1-switch" aria-label="Choose a view">
+            <a href="@ViewUrl("sessions")" aria-current="@(view == "sessions" ? "page" : null)">Sessions</a>
+            <a href="@ViewUrl("daily")" aria-current="@(view == "daily" ? "page" : null)">Daily summary</a>
+        </nav>
     </div>
 
-    @if (dailySummaries.Any())
+    @if (filterError != null)
     {
-        <section class="daily-summary-card card" id="daily-summary" hidden>
-            <div class="daily-summary-head">
+        <p class="tl1-error" role="alert">
+            <span class="material-symbols-outlined" aria-hidden="true">error</span>@filterError
+        </p>
+    }
+
+    @if (!Model.Any())
+    {
+        <section class="tl1-panel">
+            <div class="empty-state">
+                <span class="material-symbols-outlined" aria-hidden="true">history</span>
+                @if (filterActive)
+                {
+                    <span>No time logs in this date range.</span>
+                    <a class="empty-state-clear" href="@ClearUrl()">Clear the filter</a>
+                }
+                else
+                {
+                    <span>No time logs yet.</span>
+                }
+            </div>
+        </section>
+    }
+    else if (view == "daily")
+    {
+        <section class="tl1-panel daily-summary-card" id="daily-summary" aria-labelledby="tl1-daily-title">
+            <div class="tl1-panel__head">
                 <div>
-                    <h2>Daily Summary</h2>
+                    <h3 id="tl1-daily-title">Daily summary</h3>
                     <p class="daily-summary-note">
-                        Informal reference only — earliest sign-in and latest sign-out per day, not a certified
-                        attendance record. A day with no entry here may mean absence, approved leave, or offline
-                        work; this page has no way to tell those apart.
+                        Informal reference only: the earliest sign-in and latest sign-out each day, and the time signed in.
+                        It is not a certified attendance record. A day with no entry may mean absence, approved leave or
+                        offline work; this page cannot tell those apart. If you closed the browser or timed out instead of
+                        signing out, that session ends at your next sign-in.
                     </p>
                 </div>
                 <button type="button" class="btn btn-outline" id="export-daily-summary">
-                    <span class="material-symbols-outlined">download</span> Export CSV
+                    <span class="material-symbols-outlined" aria-hidden="true">download</span> Export these days (CSV)
                 </button>
             </div>
-            <div class="daily-summary-table-wrap">
-                <table class="daily-summary-table">
+            <div class="tl1-table-wrap">
+                <table class="tl1-table tl1-table--daily daily-summary-table">
+                    <caption class="visually-hidden">Daily summary, newest first</caption>
                     <thead>
                         <tr>
-                            <th>Date</th>
-                            <th>Earliest Time In</th>
-                            <th>Latest Time Out</th>
-                            <th>Total Hours Logged</th>
+                            <th scope="col">Date</th>
+                            <th scope="col">Earliest time in</th>
+                            <th scope="col">Latest time out</th>
+                            <th scope="col">Total hours logged</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -211,9 +282,9 @@
                                 data-earliest-in="@s.EarliestIn.ToString("yyyy-MM-dd HH:mm")"
                                 data-latest-out="@(s.LatestOut.HasValue ? s.LatestOut.Value.ToString("yyyy-MM-dd HH:mm") : "")"
                                 data-hours="@s.Total.TotalHours.ToString("0.00")">
-                                <td>@DateLabel(s.Date)</td>
-                                <td>@s.EarliestIn.ToString("h:mm tt")</td>
-                                <td>
+                                <th scope="row" data-label="Date">@DateLabel(s.Date)</th>
+                                <td data-label="Earliest time in">@s.EarliestIn.ToString("h:mm tt")</td>
+                                <td data-label="Latest time out">
                                     @if (s.LatestOut.HasValue)
                                     {
                                         @s.LatestOut.Value.ToString("h:mm tt")
@@ -223,7 +294,7 @@
                                         <span class="badge badge-active"><span class="badge-dot"></span> Still signed in</span>
                                     }
                                 </td>
-                                <td>@FormatHours(s.Total)</td>
+                                <td data-label="Total hours logged">@FormatHours(s.Total)</td>
                             </tr>
                         }
                     </tbody>
@@ -231,124 +302,124 @@
             </div>
         </section>
     }
-
-    @{
-        var filterActive = ViewBag.FromDate != null || ViewBag.ToDate != null;
-    }
-
-    @if (!Model.Any())
+    else
     {
-        <section class="card">
-            <div class="empty-state">
-                <span class="material-symbols-outlined">history</span>
-                @if (filterActive)
-                {
-                    <span>No time logs in this date range.</span>
-                    <a class="empty-state-clear" href="@Url.Action("Index")">Clear the filter</a>
-                }
-                else
-                {
-                    <span>No time logs yet.</span>
-                }
+        <section class="tl1-panel tl1-panel--table" aria-label="Sign-in sessions">
+            <div class="tl1-table-wrap">
+                <table class="tl1-table tl1-table--sessions">
+                    <caption class="visually-hidden">Sign-in sessions, newest first, grouped by day</caption>
+                    <thead>
+                        <tr><th scope="col">Time in</th><th scope="col">Time out</th></tr>
+                    </thead>
+                    @foreach (var day in days)
+                    {
+                        <tbody class="tl1-day" data-day-card data-cap="@visibleCap">
+                            <tr class="tl1-day__head">
+                                <th scope="rowgroup" colspan="2">
+                                    <span class="tl1-day__date">@DateLabel(day.Date)</span>
+                                    @if (day.Date == today || day.Date == today.AddDays(-1))
+                                    {
+                                        <span class="tl1-day__full">@day.Date.ToString("MMM d, yyyy")</span>
+                                    }
+                                    @if (day.HasActive)
+                                    {
+                                        <span class="live-pill">LIVE</span>
+                                    }
+                                    <span class="tl1-day__count">@day.Sessions.Count session@(day.Sessions.Count == 1 ? "" : "s")</span>
+                                </th>
+                            </tr>
+                            @for (var i = 0; i < day.Sessions.Count; i++)
+                            {
+                                var s = day.Sessions[i];
+                                <tr class="session-row" data-session-id="@s.Log.Id"@(i >= visibleCap ? Html.Raw(" hidden data-extra-session") : null)>
+                                    <td data-label="Time in">
+                                        <time class="time" datetime="@s.TimeInPh.ToString("yyyy-MM-ddTHH:mm:ss")" title="@FullTimestamp(s.TimeInPh)">@s.TimeInPh.ToString("h:mm tt")</time>
+                                    </td>
+                                    <td data-label="Time out">
+                                        @if (s.TimeOutPh.HasValue)
+                                        {
+                                            var overnight = OvernightLabel(s.TimeInPh, s.TimeOutPh.Value);
+                                            <time class="time" datetime="@s.TimeOutPh.Value.ToString("yyyy-MM-ddTHH:mm:ss")" title="@FullTimestamp(s.TimeOutPh.Value)">@s.TimeOutPh.Value.ToString("h:mm tt")</time>
+                                            @if (overnight != "")
+                                            {
+                                                <span class="overnight-tag" title="Signed out @s.TimeOutPh.Value.ToString("MMM d"), after midnight">@overnight</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-active"><span class="badge-dot"></span> Still signed in</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            @if (day.Sessions.Count > visibleCap)
+                            {
+                                <tr class="tl1-more">
+                                    <td colspan="2">
+                                        <button type="button" class="show-more-row" data-show-more aria-expanded="false">
+                                            <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+                                            <span data-show-more-label>Show @(day.Sessions.Count - visibleCap) more sessions</span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    }
+                </table>
             </div>
         </section>
     }
-    else
-    {
-        const int visibleCap = 5;
-        <div class="day-stack">
-            @foreach (var day in days)
-            {
-                <section class="day-card" data-day-card data-cap="@visibleCap">
-                    <div class="day-card__head">
-                        <span class="day-card__date-group">
-                            <span class="day-card__date">@DateLabel(day.Date)</span>
-                            @if (day.HasActive)
-                            {
-                                <span class="live-pill">LIVE</span>
-                            }
-                        </span>
-                        <span class="day-card__meta">
-                            @day.Sessions.Count session@(day.Sessions.Count == 1 ? "" : "s")
-                        </span>
-                    </div>
-                    @for (var i = 0; i < day.Sessions.Count; i++)
-                    {
-                        var s = day.Sessions[i];
-                        <div class="session-row"@(i >= visibleCap ? Html.Raw(" hidden data-extra-session") : null)>
-                            <span class="time" title="@FullTimestamp(s.TimeInPh)">@s.TimeInPh.ToString("h:mm tt")</span>
-                            <span class="arrow material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-                            @if (s.TimeOutPh.HasValue)
-                            {
-                                var overnight = OvernightSuffix(s.TimeInPh, s.TimeOutPh.Value);
-                                <span class="time" title="@FullTimestamp(s.TimeOutPh.Value)">@s.TimeOutPh.Value.ToString("h:mm tt")</span>
-                                @if (overnight != "")
-                                {
-                                    <span class="overnight-tag" title="Signed out @s.TimeOutPh.Value.ToString("MMM d") — crossed midnight">@overnight</span>
-                                }
-                            }
-                            else
-                            {
-                                <span class="badge badge-active">
-                                    <span class="badge-dot"></span> Still signed in
-                                </span>
-                            }
-                        </div>
-                    }
-                    @if (day.Sessions.Count > visibleCap)
-                    {
-                        <button type="button" class="show-more-row" data-show-more>
-                            <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-                            <span data-show-more-label>Show @(day.Sessions.Count - visibleCap) more sessions</span>
-                        </button>
-                    }
-                </section>
-            }
-        </div>
 
-        @if (totalPages > 1)
-        {
-            <div class="pagination">
-                <div class="pagination-controls">
-                    @if (page > 1)
+    @if (Model.Any() && totalPages > 1)
+    {
+        // First, last and the pages around the current one.
+        var shown = Enumerable.Range(1, totalPages).Where(p => p == 1 || p == totalPages || Math.Abs(p - page) <= 1).ToList();
+        <nav class="pagination" aria-label="Pages of days">
+            <p class="pagination-status" role="status">Days @firstDay–@lastDay of @dayCount · Page @(page) of @totalPages</p>
+            <div class="pagination-controls">
+                @if (page > 1)
+                {
+                    <a class="page-nav" href="@PageUrl(page - 1)" aria-label="Previous page">
+                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                    </a>
+                }
+                else
+                {
+                    <span class="page-nav" aria-hidden="true">
+                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                    </span>
+                }
+                @{ var last = 0; }
+                @foreach (var p in shown)
+                {
+                    @if (last != 0 && p - last > 1)
                     {
-                        <a class="page-nav" href="@PageUrl(page - 1)" aria-label="Previous page">
-                            <span class="material-symbols-outlined">chevron_left</span>
-                        </a>
+                        <span class="page-gap" aria-hidden="true">…</span>
+                    }
+                    @if (p == page)
+                    {
+                        <span class="page-btn is-active" aria-current="page" aria-label="Page @p, current page">@p</span>
                     }
                     else
                     {
-                        <span class="page-nav" aria-disabled="true">
-                            <span class="material-symbols-outlined">chevron_left</span>
-                        </span>
+                        <a class="page-btn" href="@PageUrl(p)" aria-label="Page @p">@p</a>
                     }
-                    @for (var p = 1; p <= totalPages; p++)
-                    {
-                        @if (p == page)
-                        {
-                            <span class="page-btn is-active" aria-current="page">@p</span>
-                        }
-                        else
-                        {
-                            <a class="page-btn" href="@PageUrl(p)">@p</a>
-                        }
-                    }
-                    @if (page < totalPages)
-                    {
-                        <a class="page-nav" href="@PageUrl(page + 1)" aria-label="Next page">
-                            <span class="material-symbols-outlined">chevron_right</span>
-                        </a>
-                    }
-                    else
-                    {
-                        <span class="page-nav" aria-disabled="true">
-                            <span class="material-symbols-outlined">chevron_right</span>
-                        </span>
-                    }
-                </div>
-                <span class="pagination-status">Page @(page) of @totalPages</span>
+                    last = p;
+                }
+                @if (page < totalPages)
+                {
+                    <a class="page-nav" href="@PageUrl(page + 1)" aria-label="Next page">
+                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                    </a>
+                }
+                else
+                {
+                    <span class="page-nav" aria-hidden="true">
+                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                    </span>
+                }
             </div>
-        }
+        </nav>
     }
 
 </div>

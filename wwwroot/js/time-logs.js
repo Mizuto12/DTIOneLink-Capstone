@@ -1,7 +1,7 @@
-// Time Logs: expands/collapses a day card's session list past its capped
-// view (see Index.cshtml — sessions beyond the cap render with `hidden`
-// already set server-side, so there's no layout jump before this runs).
-// Same show-more/show-less pattern as SuperAdmin's Task Board columns.
+// Time Logs: expands/collapses a day's session rows past its capped view
+// (see Index.cshtml: sessions beyond the cap render with `hidden` already
+// set on the server, so there is no layout jump before this runs), and the
+// client-side CSV export of the Daily Summary.
 (function () {
   document.querySelectorAll('[data-day-card]').forEach(function (card) {
     var toggle = card.querySelector('[data-show-more]');
@@ -10,29 +10,19 @@
     var extraRows = Array.prototype.slice.call(card.querySelectorAll('[data-extra-session]'));
     var label = toggle.querySelector('[data-show-more-label]');
     var collapsedText = label.textContent;
-    var expandedText = 'Show less';
+    var expandedText = 'Show fewer sessions';
 
     toggle.addEventListener('click', function () {
       var expanding = extraRows.some(function (row) { return row.hidden; });
       extraRows.forEach(function (row) { row.hidden = !expanding; });
       label.textContent = expanding ? expandedText : collapsedText;
+      toggle.setAttribute('aria-expanded', String(expanding));
       toggle.classList.toggle('is-expanded', expanding);
     });
   });
 
-  // Daily Summary: show/hide, plus a client-side CSV export of exactly the
-  // rows currently in the table — same pattern as Reports' Export Data.
-  var summaryToggle = document.getElementById('toggle-daily-summary');
-  var summarySection = document.getElementById('daily-summary');
-  if (summaryToggle && summarySection) {
-    summaryToggle.addEventListener('click', function () {
-      var show = summarySection.hidden;
-      summarySection.hidden = !show;
-      summaryToggle.setAttribute('aria-expanded', String(show));
-      summaryToggle.classList.toggle('is-active', show);
-    });
-  }
-
+  // Daily Summary export: exactly the rows in the table (the days on this
+  // page). Same pattern as Reports' export.
   function csvCell(value) {
     var s = String(value == null ? '' : value);
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
