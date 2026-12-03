@@ -365,6 +365,80 @@ if (filterForm) {
   });
 }
 
+// ---------- Upload File ----------
+// Attaches a file to an existing record. The list of records comes from the
+// server, so only records this person may attach to are offered.
+const uploadFileBtn = document.getElementById('upload-file-btn');
+const uploadDialog = document.getElementById('upload-file-dialog');
+
+if (uploadFileBtn && uploadDialog) {
+  const form = document.getElementById('upload-file-form');
+  const recordSelect = document.getElementById('upload-file-record');
+  const fileInput = document.getElementById('upload-file-input');
+  const errorText = document.getElementById('upload-file-error');
+  const confirmBtn = document.getElementById('upload-file-confirm');
+
+  const showUploadError = message => {
+    errorText.textContent = message;
+    errorText.hidden = !message;
+  };
+  const setOptions = (records, placeholder) => {
+    recordSelect.innerHTML = '';
+    recordSelect.appendChild(new Option(placeholder, ''));
+    records.forEach(r => recordSelect.appendChild(new Option(`${r.code} \u2014 ${r.title}`, r.recordId)));
+  };
+
+  uploadFileBtn.addEventListener('click', async () => {
+    form.reset();
+    showUploadError('');
+    setOptions([], 'Loading\u2026');
+    confirmBtn.disabled = true;
+    uploadDialog.showModal();
+    try {
+      const res = await fetch('/Records/ManageableRecords');
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+      const records = await res.json();
+      setOptions(records, records.length ? 'Choose a record' : 'No records yet');
+      if (!records.length) showUploadError('Add a record first, then attach a file to it.');
+      confirmBtn.disabled = records.length === 0;
+    } catch (err) {
+      setOptions([], 'Could not load records');
+      showUploadError(errorMessage(err));
+    }
+  });
+  document.getElementById('upload-file-cancel').addEventListener('click', () => uploadDialog.close());
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const file = fileInput.files[0];
+    if (!recordSelect.value || !file) return;
+    const recordName = recordSelect.options[recordSelect.selectedIndex].text;
+    const body = new FormData();
+    body.append('recordId', recordSelect.value);
+    body.append('file', file);
+    showUploadError('');
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Uploading\u2026';
+    try {
+      const res = await fetch('/Records/UploadAttachment', {
+        method: 'POST', headers: { 'X-CSRF-TOKEN': getCsrfToken() }, body
+      });
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+      uploadDialog.close();
+      await loadRecords();
+      await showNotice({
+        tone: 'success', icon: 'check_circle', title: 'File uploaded', file: file.name,
+        message: `Attached to ${recordName}. You can also find it in the Digital Locker.`
+      });
+    } catch (err) {
+      showUploadError(errorMessage(err));
+    } finally {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = 'Upload';
+    }
+  });
+}
+
 // ---------- Import Masterlist ----------
 // Lets a user upload a masterlist .xlsx file (in the same layout this system
 // exports) and have its rows become real records, instead of retyping each

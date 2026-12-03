@@ -174,6 +174,7 @@
             due = t.DueDate.ToString("yyyy-MM-dd"),
             statusLabel = IsOverdue(t) ? "Overdue" : LabelOf(t),
             overdue = IsOverdue(t),
+            completed = IsCompleted(t),
             priority = TitleCase(t.Priority),
             // Same link every Gantt/Kanban/attention row on this exact page
             // already uses — not the Calendar page's own Main/Edit split,
@@ -555,7 +556,9 @@
             <span class="a1d-sub">Select a date to see the tasks due.</span>
         </div>
         <div class="a1d-cal ed-calpanel" id="taskCalendarWidget" data-task-calendar data-cal-enhanced
-             data-today="@today.ToString("yyyy-MM-dd")" data-task-source="adminTaskData">
+             data-today="@today.ToString("yyyy-MM-dd")" data-task-source="adminTaskData"
+             data-completed-url="@(isEmployeeView ? Url.Action("TaskManagement", "Employee", new { status = "completed" }) : Url.Action("Index", "Tasks", new { status = "completed" }))"
+             data-completed-note="Approved in the last 8 weeks.">
             <div class="ed-cal">
                 <div class="ed-cal__row1">
                     <h3 class="ed-cal__label">Calendar</h3>

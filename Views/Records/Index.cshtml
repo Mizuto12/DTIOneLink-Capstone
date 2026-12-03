@@ -13,6 +13,9 @@
     var isOpd = userRole == "SuperAdmin";
     var canApprove = ViewBag.CanApproveRecords == true;
     var canManage = ViewBag.CanManageRecords == true;
+    // Same rule as the Digital Locker's Upload File button. The server still
+    // decides which records a file may be attached to.
+    var canUpload = userRole != "SuperAdmin";
     // The prototype's columns for each role, plus the masterlist columns the
     // office asked to keep in the list (Medium, Location, Period Covered and
     // Filing System). The full record is on its Details page.
@@ -50,6 +53,12 @@
     <button class="btn btn-primary" type="button" id="add-record-btn">
       <span class="material-symbols-outlined" aria-hidden="true">edit_note</span> Add Record
     </button>
+    @if (canUpload)
+    {
+      <button class="btn btn-outline" type="button" id="upload-file-btn">
+        <span class="material-symbols-outlined" aria-hidden="true">description</span> Upload File
+      </button>
+    }
     <button class="btn btn-outline" type="button" id="import-masterlist-btn">
       <span class="material-symbols-outlined" aria-hidden="true">upload</span> Import Excel as New Records
     </button>
@@ -267,6 +276,30 @@
       }
     </ul>
   </section>
+
+  @if (canUpload)
+  {
+    @* Attaches a file to an existing record (RecordsController.UploadAttachment). *@
+    <dialog class="rename-dialog" id="upload-file-dialog" aria-labelledby="upload-file-title">
+      <form method="dialog" id="upload-file-form">
+        <h2 class="card-title" id="upload-file-title">Upload File</h2>
+        <p class="card-desc">Attach a file to one of your records. PDF, Word, Excel or picture (JPG, PNG).</p>
+        <div class="field">
+          <label for="upload-file-record">Record</label>
+          <select id="upload-file-record" required></select>
+        </div>
+        <div class="field">
+          <label for="upload-file-input">File</label>
+          <input type="file" id="upload-file-input" accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png" required>
+        </div>
+        <p class="rp1-upload-error" id="upload-file-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="btn btn-outline" type="button" id="upload-file-cancel">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="upload-file-confirm">Upload</button>
+        </div>
+      </form>
+    </dialog>
+  }
 
   <!-- Save Masterlist form (opened by the Save Masterlist button) -->
   <dialog class="masterlist-dialog" id="masterlist-dialog" aria-labelledby="masterlist-dialog-title">

@@ -72,6 +72,7 @@
                 due = t.DueDate.ToString("yyyy-MM-dd"),
                 statusLabel = overdue ? "Overdue" : StatusTitle(TaskWorkflow.Normalize(t.Status)),
                 overdue,
+                completed = TaskWorkflow.Normalize(t.Status) == TaskWorkflow.Completed,
                 priority = string.IsNullOrWhiteSpace(t.Priority) ? ""
                     : char.ToUpper(t.Priority[0]) + t.Priority.Substring(1).ToLowerInvariant(),
                 url = Url.Action("Details", "Dashboard", new { id = t.Id })
@@ -86,6 +87,7 @@
     <link rel="stylesheet" href="~/css/help-hint.css" asp-append-version="true" />
     @* Variation P1 port, scoped under .s1d. Also styles the task calendar. *@
     <link rel="stylesheet" href="~/css/superadmin-dashboard-p1.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/task-calendar-done.css" asp-append-version="true" />
     @if (boardOnly)
     {
         <link rel="stylesheet" href="~/css/tasks-p1.css" asp-append-version="true" />
@@ -273,7 +275,9 @@
                     <span class="s1d-sub">Select a date to see the tasks due.</span>
                 </div>
                 <div class="s1d-cal ed-calpanel" id="taskCalendarWidget" data-task-calendar data-cal-enhanced
-                     data-today="@today.ToString("yyyy-MM-dd")" data-task-source="superAdminTaskData">
+                     data-today="@today.ToString("yyyy-MM-dd")" data-task-source="superAdminTaskData"
+                     data-completed-url="@Url.Action("Index", "Tasks", new { status = "completed" })"
+                     data-completed-note="Approved in the last 8 weeks.">
                     <div class="ed-cal">
                         <div class="ed-cal__row1">
                             <h3 class="ed-cal__label">Calendar</h3>

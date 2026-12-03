@@ -3,7 +3,7 @@
 // Same calendar the Employee Dashboard introduced (employee-dashboard.js),
 // generalized so Admin and SuperAdmin dashboards can show their own
 // role-scoped version of it: a blue dot marks each day with a task due, and
-// selecting a day lists that day's To Do tasks due then. No expanded/full
+// selecting a day lists the tasks due then. No expanded/full
 // view here — Admin and SuperAdmin already have a full Task Management
 // view elsewhere, so this stays compact-only.
 //
@@ -14,7 +14,9 @@
 //   </section>
 //   <script type="application/json" id="idOfJsonScript">[...]</script>
 // Task item shape matches #edTaskData on Views/Employee/Index.cshtml:
-// { id, title, subtask, due, statusLabel, overdue, priority, progress, url }
+// { id, title, subtask, due, statusLabel, overdue, completed, priority, url }
+// With data-completed-url on the container, the completed tasks are also
+// listed under the day panel (data-completed-note says which are included).
 // Optional, opt-in with data-cal-enhanced on the container (Employee
 // Dashboard only; Admin/SuperAdmin behave as before):
 //   - a count badge on days with 2+ deadlines, red when any is overdue
@@ -68,6 +70,81 @@
 
         setUpCalendar();
         render();
+        renderCompleted();
+
+        // The finished tasks, listed under the selected day so they are
+        // visible without clicking through dates. Only pages that give a
+        // data-completed-url have it.
+        function renderCompleted() {
+            var allUrl = root.dataset.completedUrl;
+            if (!allUrl) return;
+            var limit = 3;
+            var done = tasks.filter(function (t) { return t.completed; })
+                .sort(function (a, b) { return b.due.localeCompare(a.due); });
+
+            var box = document.createElement("div");
+            box.className = "ed-done";
+
+            var head = document.createElement("h3");
+            head.className = "ed-done__title";
+            head.textContent = "Completed tasks (" + done.length + ")";
+            box.appendChild(head);
+
+            if (root.dataset.completedNote) {
+                var note = document.createElement("p");
+                note.className = "ed-done__note";
+                note.textContent = root.dataset.completedNote;
+                box.appendChild(note);
+            }
+
+            if (!done.length) {
+                var empty = document.createElement("p");
+                empty.className = "ed-done__empty";
+                empty.textContent = "No completed tasks yet.";
+                box.appendChild(empty);
+            } else {
+                var list = document.createElement("ul");
+                list.className = "ed-done__list";
+                done.slice(0, limit).forEach(function (t) { list.appendChild(doneItem(t)); });
+                box.appendChild(list);
+            }
+
+            var all = document.createElement("a");
+            all.className = "ed-done__all";
+            all.href = allUrl;
+            all.textContent = "View all completed tasks \u2192";
+            box.appendChild(all);
+            root.appendChild(box);
+        }
+
+        function doneItem(t) {
+            var li = document.createElement("li");
+            var a = document.createElement("a");
+            a.className = "ed-done__item";
+            a.href = t.url;
+
+            var icon = document.createElement("span");
+            icon.className = "material-symbols-outlined ed-done__icon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = "check_circle";
+            a.appendChild(icon);
+
+            var text = document.createElement("span");
+            text.className = "ed-done__text";
+            var name = document.createElement("span");
+            name.className = "ed-done__name";
+            name.textContent = t.subtask ? t.title + " \u2014 " + t.subtask : t.title;
+            text.appendChild(name);
+            var d = parseKey(t.due);
+            var when = document.createElement("span");
+            when.className = "ed-done__due";
+            when.textContent = "Due " + MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+            text.appendChild(when);
+            a.appendChild(text);
+
+            li.appendChild(a);
+            return li;
+        }
 
         function setUpCalendar() {
             var monthSel = cal.querySelector(".ed-cal__month");

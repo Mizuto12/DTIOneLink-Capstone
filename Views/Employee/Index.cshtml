@@ -156,6 +156,7 @@
             due = t.DueDate.ToString("yyyy-MM-dd"),
             statusLabel = IsOverdue(t) ? "Overdue" : statusInfo[StatusOf(t)].Label,
             overdue = IsOverdue(t),
+            completed = StatusOf(t) == TaskWorkflow.Completed,
             priority = TitleCase(t.Priority),
             // Same route the widget this replaces already used (not
             // EmployeeController's own Details) — proven working here.
@@ -168,6 +169,7 @@
     @* Employee-only stylesheet. employee-dashboard.css is deliberately not
        loaded here: the Admin and SuperAdmin dashboards still share it. *@
     <link rel="stylesheet" href="~/css/employee-dashboard-p1.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/task-calendar-done.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/completion-trend.css" asp-append-version="true" />
 }
 
@@ -224,7 +226,8 @@
            dashboard-only behaviour; Admin/SuperAdmin calendars don't set it. *@
         <section class="p1d-cal ed-calpanel" aria-labelledby="p1dCalTitle"
                  id="taskCalendarWidget" data-task-calendar data-cal-enhanced
-                 data-today="@today.ToString("yyyy-MM-dd")" data-task-source="edTaskData">
+                 data-today="@today.ToString("yyyy-MM-dd")" data-task-source="edTaskData"
+                 data-completed-url="@Url.Action("TaskManagement", "Employee", new { status = "completed" })">
 
             <div class="ed-cal">
                 <div class="ed-cal__row1">

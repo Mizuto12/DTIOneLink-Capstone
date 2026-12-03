@@ -103,11 +103,13 @@ function renderFolderStrip() {
          </tbody>
        </table>`
     : '<p class="locker-no-folders">No folders yet. Use New Folder to make one.</p>';
+  const dragHint = sorted.length && counts.all
+    ? '<p class="locker-drag-hint">To move a file, drag it onto a folder or use its Folder menu.</p>' : '';
 
   // Files not in any folder can be listed on their own.
   const unfiled = folders.length && counts.unfiled
     ? `<button type="button" class="locker-link" data-folder-key="unfiled">Show only unfiled files (${counts.unfiled})</button>` : '';
-  lockerFolderStrip.innerHTML = `${list}
+  lockerFolderStrip.innerHTML = `${list}${dragHint}
     <div class="locker-path"><h4 class="locker-files-title">All files <span>${fileCount(counts.all)}</span></h4>${unfiled}</div>`;
 }
 
@@ -231,24 +233,89 @@ lockerFolderStrip?.addEventListener('click', async e => {
 
 // ── Move a file to a folder ─────────────────────────────────────────────
 
-lockerGrid?.addEventListener('change', async e => {
-  const sel = e.target.closest('.locker-folder-select');
-  if (!sel) return;
-  const attachmentId = sel.dataset.attachmentId;
-  const folderId = sel.value || null;
+// Used by both the Folder menu on each file and drag and drop.
+async function moveFile(card, folderId) {
+  const attachmentId = card.dataset.attachmentId;
+  const sel = card.querySelector('.locker-folder-select');
   try {
-    const moved = await postJson('/Records/MoveAttachmentToFolder', { attachmentId, folderId: folderId || '' });
+    const moved = await postJson('/Records/MoveAttachmentToFolder', { attachmentId, folderId });
     (moved.touched || []).forEach(t => {
       const f = folders.find(x => x.id === String(t.id));
       if (f) f.modified = t.modified;
     });
-    const card = sel.closest('.file-card');
-    if (card) card.dataset.folderId = folderId || '';
-    window.showToast && window.showToast(folderId ? 'File moved to the folder.' : 'File removed from its folder.', { tone: 'success' });
+    card.dataset.folderId = folderId;
+    if (sel) sel.value = folderId;
+    const name = folders.find(f => f.id === folderId)?.name;
+    window.showToast && window.showToast(folderId ? `File moved to "${name}".` : 'File removed from its folder.', { tone: 'success' });
     applyFilters();
   } catch (err) {
+    if (sel) sel.value = card.dataset.folderId; // show where the file really is
     window.showToast && window.showToast(err.message, { tone: 'error' });
   }
+}
+
+lockerGrid?.addEventListener('change', e => {
+  const sel = e.target.closest('.locker-folder-select');
+  if (sel) moveFile(sel.closest('.file-card'), sel.value);
+});
+
+// ── Drag a file onto a folder ───────────────────────────────────────────
+// A mouse shortcut only: the Folder menu does the same by keyboard or touch.
+
+const DRAG_TYPE = 'text/x-locker-file';
+let draggedCard = null;
+
+allCards().forEach(card => { card.draggable = true; });
+
+const dropRow = e => draggedCard ? e.target.closest('[data-folder-row]') : null;
+const clearDropTarget = () => lockerFolderStrip?.querySelectorAll('.is-drop-target')
+  .forEach(row => row.classList.remove('is-drop-target'));
+
+lockerGrid?.addEventListener('dragstart', e => {
+  // Links inside a card keep their own dragging.
+  if (!e.target.classList?.contains('file-card')) return;
+  draggedCard = e.target;
+  e.dataTransfer.setData(DRAG_TYPE, draggedCard.dataset.attachmentId);
+  e.dataTransfer.effectAllowed = 'move';
+  draggedCard.classList.add('is-dragging');
+});
+
+lockerGrid?.addEventListener('dragend', () => {
+  draggedCard?.classList.remove('is-dragging');
+  draggedCard = null;
+  clearDropTarget();
+});
+
+['dragenter', 'dragover'].forEach(type => lockerFolderStrip?.addEventListener(type, e => {
+  const row = dropRow(e);
+  if (!row) return;
+  e.preventDefault(); // allows the drop
+  e.dataTransfer.dropEffect = 'move';
+  if (!row.classList.contains('is-drop-target')) {
+    clearDropTarget();
+    row.classList.add('is-drop-target');
+  }
+}));
+
+lockerFolderStrip?.addEventListener('dragleave', e => {
+  const row = e.target.closest?.('[data-folder-row]');
+  if (row && !row.contains(e.relatedTarget)) row.classList.remove('is-drop-target');
+});
+
+lockerFolderStrip?.addEventListener('drop', e => {
+  const row = dropRow(e);
+  if (!row) return;
+  e.preventDefault();
+  clearDropTarget();
+  const card = draggedCard;
+  const folderId = row.dataset.folderRow;
+  card.classList.remove('is-dragging');
+  draggedCard = null; // the card may be hidden before dragend arrives
+  if (card.dataset.folderId === folderId) {
+    window.showToast && window.showToast('The file is already in that folder.');
+    return;
+  }
+  moveFile(card, folderId);
 });
 
 // ── Search ───────────────────────────────────────────────────────────────

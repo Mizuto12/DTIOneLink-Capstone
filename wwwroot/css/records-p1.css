@@ -44,6 +44,10 @@
 .rp1 .btn { border-radius: var(--radius-md); }
 .rp1 a.btn { text-decoration: none; }
 .rp1 .rp1-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+#upload-file-dialog { width: min(440px, calc(100vw - 32px)); }
+#upload-file-dialog select,
+#upload-file-dialog input[type="file"] { width: 100%; min-width: 0; }
+.rp1 .rp1-upload-error { margin: -8px 0 16px; font-size: 13px; color: var(--error); }
 
 /* ── Tiles ─────────────────────────────────────────────────── */
 .rp1 .rec-metric-card { border: 1px solid var(--outline-variant); box-shadow: none; text-decoration: none; color: inherit; }
@@ -225,6 +229,13 @@
 .rp1 .locker-folder-actions { text-align: right; white-space: nowrap; }
 .rp1 .locker-folder-actions .btn + .btn { margin-left: 6px; }
 .rp1 .locker-no-folders { margin: 0 0 8px; font-size: 13px; color: var(--on-surface-variant); }
+
+/* Drag a file onto a folder (digital-locker.js). */
+.rp1 .file-card[draggable="true"] { cursor: grab; }
+.rp1 .file-card.is-dragging { opacity: .5; }
+.rp1 .locker-folders tbody tr.is-drop-target { background: var(--p-tint); outline: 2px dashed var(--primary); outline-offset: -3px; }
+.rp1 .locker-drag-hint { margin: 0; font-size: 12.5px; color: var(--on-surface-variant); }
+@media (hover: none) { .rp1 .locker-drag-hint { display: none; } }
 .rp1 .locker-path { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 16px 0 12px; }
 .rp1 .locker-path > .btn + .locker-files-title { margin-right: auto; }
 .rp1 .locker-files-title { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
